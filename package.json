@@ -3,12 +3,21 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
     "test": "npm test --workspace=@arthurnw/scratchpad-core && npm test --workspace=@arthurnw/scratchpad-cli",
     "build": "npm run build --workspace=@arthurnw/scratchpad-cli",
-    "typecheck": "npm run typecheck --workspace=@arthurnw/scratchpad-core && npm run typecheck --workspace=@arthurnw/scratchpad-ui && npm run typecheck --workspace=@arthurnw/scratchpad-cli"
+    "typecheck": "npm run typecheck --workspace=@arthurnw/scratchpad-core && npm run typecheck --workspace=@arthurnw/scratchpad-ui && npm run typecheck --workspace=@arthurnw/scratchpad-cli",
+    "security:check": "node scripts/security-check.mjs"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true,
+    "esbuild@0.25.12": true,
+    "fsevents@2.3.3": true
   }
 }
