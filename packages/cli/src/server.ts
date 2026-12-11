@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,9 +10,11 @@ import {
   AcceptanceStatusSchema,
   AnnotationAnchorSchema,
   ChecklistStatusSchema,
+  IMAGE_MIME,
   InputValueSchema,
   MIGRATIONS,
   ScratchpadBlockSchema,
+  ScratchpadPageSchema,
   ScratchpadPrefsPatchSchema,
   ScratchpadPrefsStore,
   ScratchpadStore,
@@ -22,7 +23,9 @@ import {
   TaskPrioritySchema,
   ToneSchema,
   buildPortableSnapshot,
+  readNoteImageFile,
   renderExportHtml,
+  saveNoteImageDataUrl,
   slugifyFilename,
   type ScratchpadUpdateSignal,
 } from "@arthurnw/scratchpad-core";
@@ -110,19 +113,8 @@ function resolveConfinedFile(rawPath: string, workspaceRoot: string): string {
   return real;
 }
 
-const IMAGE_MIME: Record<string, string> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
-  ".svg": "image/svg+xml",
-  ".avif": "image/avif",
-};
-
 export function createHttpApp(ctx: StandaloneContext): Hono {
   const app = new Hono();
-  const noteImagesDir = path.join(ctx.dataDir, "note-images");
 
   function emit(
     threadId: string,
@@ -194,7 +186,9 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
     const blockId = c.req.param("blockId");
     const raw = await c.req.json();
     const block = ScratchpadBlockSchema.parse({ ...raw, id: blockId });
-    const doc = ctx.store.upsertBlock(id, { block });
+    const pageId = c.req.query("pageId") || undefined;
+    const pageTitle = c.req.query("pageTitle") || undefined;
+    const doc = ctx.store.upsertBlock(id, { block, pageId, pageTitle });
     emit(id, doc.revision, "agent", false);
     return c.json(doc);
   });
@@ -254,6 +248,7 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
         title: z.string().min(1).max(200).optional(),
         subtitle: z.string().max(400).optional(),
         layout: z.string().max(200_000).nullable().optional(),
+        pages: z.array(ScratchpadPageSchema).max(20).nullable().optional(),
         tasks: z.array(ScratchpadTaskSchema).max(500).optional(),
         blocks: z.array(ScratchpadBlockSchema).max(100).default([]),
         clearAnnotations: z.boolean().optional(),
@@ -616,31 +611,19 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
     const body = z
       .object({ dataUrl: z.string().min(1).max(8_000_000) })
       .parse(await c.req.json());
-    const match =
-      /^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(
-        body.dataUrl,
-      );
-    if (!match) return c.text("Unsupported image format", 400);
-    const ext = match[1] === "jpeg" ? "jpg" : match[1];
-    const buf = Buffer.from(match[2], "base64");
-    const clean = id.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const dir = path.join(noteImagesDir, clean);
-    fs.mkdirSync(dir, { recursive: true });
-    const fileName = `${randomUUID().slice(0, 12)}.${ext}`;
-    fs.writeFileSync(path.join(dir, fileName), buf);
-    return c.json({ path: `note-images/${clean}/${fileName}` });
+    try {
+      return c.json(saveNoteImageDataUrl(ctx.dataDir, id, body.dataUrl));
+    } catch (err) {
+      return c.text(err instanceof Error ? err.message : "Unsupported image format", 400);
+    }
   });
 
   app.get("/api/note-image", (c) => {
-    const rel = c.req.query("path");
-    if (!rel || !rel.startsWith("note-images/")) return c.text("Invalid", 400);
-    const full = path.resolve(ctx.dataDir, rel);
-    if (!safeWithin(full, noteImagesDir) || !fs.existsSync(full)) {
-      return c.text("Not found", 404);
-    }
-    const mime = IMAGE_MIME[path.extname(full).toLowerCase()] ?? "application/octet-stream";
-    return new Response(fs.readFileSync(full), {
-      headers: { "Content-Type": mime, "X-Content-Type-Options": "nosniff" },
+    const rel = c.req.query("path") ?? "";
+    const file = readNoteImageFile(ctx.dataDir, rel);
+    if (!file) return c.text("Not found", 404);
+    return new Response(new Uint8Array(file.bytes), {
+      headers: { "Content-Type": file.mime, "X-Content-Type-Options": "nosniff" },
     });
   });
 
@@ -739,16 +722,9 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
         }
       },
       readNoteImageDataUrl: async (relPath) => {
-        try {
-          const full = path.resolve(ctx.dataDir, relPath);
-          if (!safeWithin(full, noteImagesDir) || !fs.existsSync(full)) {
-            return null;
-          }
-          const mime = IMAGE_MIME[path.extname(full).toLowerCase()] ?? "image/png";
-          return `data:${mime};base64,${fs.readFileSync(full).toString("base64")}`;
-        } catch {
-          return null;
-        }
+        const file = readNoteImageFile(ctx.dataDir, relPath);
+        if (!file) return null;
+        return `data:${file.mime};base64,${file.bytes.toString("base64")}`;
       },
     });
 

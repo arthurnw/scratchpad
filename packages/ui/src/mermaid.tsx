@@ -1,7 +1,7 @@
 import mermaid from "mermaid";
 import { useEffect, useId, useState } from "react";
 
-interface HandDrawnDiagramProps {
+interface ScratchpadDiagramProps {
   blockId: string;
   source: string;
   themeId?: string;
@@ -24,12 +24,12 @@ function readVar(
   return fallback;
 }
 
-export function HandDrawnMermaid({
+export function ScratchpadMermaid({
   blockId,
   source,
   themeId,
   themeVars,
-}: HandDrawnDiagramProps) {
+}: ScratchpadDiagramProps) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const [svg, setSvg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

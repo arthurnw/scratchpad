@@ -3,3 +3,4 @@ export * from "./store.ts";
 export * from "./format.ts";
 export * from "./prefs.ts";
 export * from "./export.ts";
+export * from "./media.ts";

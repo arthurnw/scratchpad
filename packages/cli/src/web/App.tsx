@@ -4,7 +4,7 @@ import {
   type ScratchpadAdapter,
   type ScratchpadTransport,
 } from "@arthurnw/scratchpad-ui";
-import { HandDrawnMermaid } from "@arthurnw/scratchpad-ui/mermaid";
+import { ScratchpadMermaid } from "@arthurnw/scratchpad-ui/mermaid";
 import { PersonalNotesEditor } from "@arthurnw/scratchpad-ui/personal-notes";
 import { slugifyFilename } from "@arthurnw/scratchpad-core/export";
 import type { SelectedLineRange } from "@pierre/diffs";
@@ -312,7 +312,7 @@ export function App() {
         Markdown: StandaloneMarkdown,
         Diff: StandaloneDiff,
         Code: StandaloneCode,
-        Diagram: HandDrawnMermaid,
+        Diagram: ScratchpadMermaid,
         PersonalNotes: PersonalNotesEditor,
         Icon: StandaloneIcon,
         codeTheme: { mode: "light", name: "github-light" },
