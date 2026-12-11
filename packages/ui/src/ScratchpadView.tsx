@@ -51,7 +51,10 @@ import { CompareBlock } from "./blocks/CompareBlock";
 import { DecisionBlock } from "./blocks/DecisionBlock";
 import { DiagramBlock } from "./blocks/DiagramBlock";
 import { DiffBlock } from "./blocks/DiffBlock";
-import { HtmlBlock } from "./blocks/HtmlBlock";
+import {
+  HtmlBlock,
+  downloadStandaloneHtmlBlock,
+} from "./blocks/HtmlBlock";
 import { ImageBlock } from "./blocks/ImageBlock";
 import { InputsBlock } from "./blocks/InputsBlock";
 import { MarkdownBlock } from "./blocks/MarkdownBlock";
@@ -1745,6 +1748,30 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                       <Icon name="RotateCcw" className="size-3.5" />
                       <span>Version history</span>
                     </button>
+                    {visibleBlocks
+                      .filter(
+                        (b): b is Extract<ScratchpadBlock, { type: "html" }> =>
+                          b.type === "html",
+                      )
+                      .map((hb) => (
+                        <button
+                          key={hb.id}
+                          type="button"
+                          onClick={() => {
+                            setSettingsOpen(false);
+                            downloadStandaloneHtmlBlock(hb, activeTheme.vars);
+                            onToastSuccess(
+                              `Saved ${hb.title || hb.id} as standalone HTML`,
+                            );
+                          }}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        >
+                          <Icon name="FileCode" fallback="Download" className="size-3.5 shrink-0" />
+                          <span className="truncate">
+                            Save HTML{hb.title ? `: ${hb.title}` : ""}
+                          </span>
+                        </button>
+                      ))}
                     {onExportHtml && (
                       <button
                         type="button"

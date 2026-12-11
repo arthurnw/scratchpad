@@ -157,6 +157,32 @@ html, body {
   return `<!doctype html>\n<html lang="en">\n<head>${themeStyle}\n</head>\n<body>\n${html}\n</body>\n</html>\n`;
 }
 
+export function downloadStandaloneHtmlBlock(
+  block: HtmlBlockData,
+  themeVars?: Record<string, string>,
+) {
+  const label = block.title || block.id || "mockup";
+  const slug =
+    label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "mockup";
+  const standalone = buildStandaloneHtml(
+    block.html,
+    label,
+    collectThemeCss(themeVars),
+  );
+  const blob = new Blob([standalone], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${slug}.html`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export function HtmlBlock({
   block,
   fullBleed = false,
@@ -182,28 +208,6 @@ export function HtmlBlock({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [block.html, block.id, themeKey],
   );
-
-  function handleSaveStandaloneHtml() {
-    const label = block.title || block.id || "mockup";
-    const slug = label
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") || "mockup";
-    const standalone = buildStandaloneHtml(
-      block.html,
-      label,
-      collectThemeCss(themeVars),
-    );
-    const blob = new Blob([standalone], { type: "text/html;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${slug}.html`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  }
 
   useEffect(() => {
     function onMessage(e: MessageEvent) {
@@ -237,23 +241,7 @@ export function HtmlBlock({
   }, [block.id, block.height, fullBleed, onUpdateState]);
 
   return (
-    <div
-      className={
-        fullBleed
-          ? "group/html relative flex h-full flex-col"
-          : "group/html relative space-y-1.5"
-      }
-    >
-      <button
-        type="button"
-        onClick={handleSaveStandaloneHtml}
-        title="Save this HTML mockup as a standalone .html file"
-        className="absolute right-2 top-2 z-10 inline-flex items-center gap-1 rounded-md border border-border/70 bg-background/90 px-2 py-0.5 text-[10px] font-medium text-muted-foreground opacity-0 shadow-xs backdrop-blur-xs transition-opacity hover:bg-muted hover:text-foreground group-hover/html:opacity-100"
-      >
-        <Icon name="Download" className="size-3" />
-        Save HTML
-      </button>
-
+    <div className={fullBleed ? "flex h-full flex-col" : "space-y-1.5"}>
       {pendingProposal && (
         <div className="flex items-center justify-between gap-2 border-b border-primary/40 bg-primary/10 px-3 py-1.5 text-xs">
           <span className="truncate text-foreground">
