@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./mermaid": "./src/mermaid.tsx",
     "./styles.css": "./src/styles.css"
   },
   "scripts": {
@@ -11,6 +12,7 @@
   },
   "dependencies": {
     "@arthurnw/scratchpad-core": "*",
+    "mermaid": "^12.4.1",
     "recharts": "^3.8.1"
   },
   "peerDependencies": {

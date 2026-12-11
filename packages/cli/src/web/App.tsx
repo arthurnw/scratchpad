@@ -4,11 +4,13 @@ import {
   type ScratchpadAdapter,
   type ScratchpadTransport,
 } from "@arthurnw/scratchpad-ui";
+import { HandDrawnMermaid } from "@arthurnw/scratchpad-ui/mermaid";
+import { slugifyFilename } from "@arthurnw/scratchpad-core/export";
 import type { SelectedLineRange } from "@pierre/diffs";
 import { File as PierreFile, PatchDiff } from "@pierre/diffs/react";
 import * as LucideIcons from "lucide-react";
+import { marked } from "marked";
 import { useMemo, useState } from "react";
-import { MarkdownWithMermaid } from "./MarkdownWithMermaid.tsx";
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -186,6 +188,19 @@ function createHttpTransport(): ScratchpadTransport {
   };
 }
 
+function StandaloneMarkdown({
+  content,
+  className,
+}: {
+  content: string;
+  className?: string;
+}) {
+  const html = useMemo(() => String(marked.parse(content)), [content]);
+  return (
+    <div className={className} dangerouslySetInnerHTML={{ __html: html }} />
+  );
+}
+
 function StandaloneDiff({
   patch,
   path: filePath,
@@ -286,14 +301,28 @@ export function App() {
     return {
       transport: createHttpTransport(),
       renderers: {
-        Markdown: MarkdownWithMermaid,
+        Markdown: StandaloneMarkdown,
         Diff: StandaloneDiff,
         Code: StandaloneCode,
+        Diagram: HandDrawnMermaid,
         Icon: StandaloneIcon,
         codeTheme: { mode: "light", name: "github-light" },
       },
-      onExportHtml: async (id) => {
-        window.open(`/api/doc/${encodeURIComponent(id)}/export`, "_blank");
+      onExportHtml: async (id, title, renderedDiagrams) => {
+        const res = await fetch(`/api/doc/${encodeURIComponent(id)}/export`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ renderedDiagrams: renderedDiagrams ?? {} }),
+        });
+        if (!res.ok) throw new Error("Export failed");
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = slugifyFilename(title);
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast("ok", `Exported ${slugifyFilename(title)}`);
       },
       onCopyText: async (text) => {
         try {

@@ -11,6 +11,8 @@ export interface ScratchpadExportSnapshot {
   prefs: ScratchpadPrefs;
   /** Map of relative note-image paths -> data: URLs */
   noteImages: Record<string, string>;
+  /** Pre-rendered diagram SVGs keyed by blockId so exported HTML needs zero Mermaid JS */
+  renderedDiagrams?: Record<string, string>;
 }
 
 export interface ExportResolvers {
@@ -22,6 +24,7 @@ export interface ExportResolvers {
   readImageDataUrl?: (src: string) => Promise<string | null>;
   readNoteImageDataUrl?: (relPath: string) => Promise<string | null>;
   includeAnnotations?: boolean;
+  renderedDiagrams?: Record<string, string>;
 }
 
 function isRemoteOrDataUrl(src: string): boolean {
@@ -115,6 +118,10 @@ export async function buildPortableSnapshot(
     },
     prefs,
     noteImages,
+    ...(resolvers.renderedDiagrams &&
+    Object.keys(resolvers.renderedDiagrams).length > 0
+      ? { renderedDiagrams: resolvers.renderedDiagrams }
+      : {}),
   };
 }
 

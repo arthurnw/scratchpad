@@ -10,10 +10,10 @@ import {
   type ScratchpadTransport,
 } from "@arthurnw/scratchpad-ui";
 import * as LucideIcons from "lucide-react";
+import { marked } from "marked";
 import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./app.css";
-import { MarkdownWithMermaid } from "./MarkdownWithMermaid.tsx";
 
 function readEmbeddedSnapshot(): ScratchpadExportSnapshot | null {
   const el = document.getElementById("__SCRATCHPAD_SNAPSHOT__");
@@ -23,6 +23,17 @@ function readEmbeddedSnapshot(): ScratchpadExportSnapshot | null {
   } catch {
     return null;
   }
+}
+
+function ExportMarkdown({
+  content,
+  className,
+}: {
+  content: string;
+  className?: string;
+}) {
+  const html = useMemo(() => String(marked.parse(content)), [content]);
+  return <div className={className} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 function ExportCode({
@@ -382,9 +393,25 @@ function ExportApp({ snapshot }: { snapshot: ScratchpadExportSnapshot }) {
     return {
       transport: createInMemoryTransport(snapshot),
       renderers: {
-        Markdown: MarkdownWithMermaid,
+        Markdown: ExportMarkdown,
         Diff: ExportDiff,
         Code: ExportCode,
+        Diagram: ({ blockId, source }) => {
+          const preRendered = snapshot.renderedDiagrams?.[blockId];
+          if (preRendered) {
+            return (
+              <div
+                className="flex justify-center overflow-x-auto [&_svg]:max-w-full [&_svg]:h-auto"
+                dangerouslySetInnerHTML={{ __html: preRendered }}
+              />
+            );
+          }
+          return (
+            <pre className="m-0 overflow-x-auto rounded bg-muted/40 p-2 font-mono text-xs text-muted-foreground">
+              {source}
+            </pre>
+          );
+        },
         Icon: ExportIcon,
         codeTheme: { mode: "light", name: "github-light" },
       },

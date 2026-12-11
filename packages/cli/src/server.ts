@@ -679,11 +679,13 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
     return c.json(ctx.store.listRevisions(c.req.param("id")));
   });
 
-  app.get("/api/doc/:id/export", async (c) => {
-    const id = c.req.param("id");
+  async function handleExportRequest(
+    id: string,
+    includeAnnotations: boolean,
+    renderedDiagrams?: Record<string, string>,
+  ): Promise<Response> {
     const doc = ctx.store.get(id);
-    if (!doc) return c.text("Scratchpad not found", 404);
-    const includeAnnotations = c.req.query("notes") !== "false";
+    if (!doc) return new Response("Scratchpad not found", { status: 404 });
 
     const hereDir = path.dirname(fileURLToPath(import.meta.url));
     const templatePath = path.resolve(
@@ -691,11 +693,14 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
       "../../core/assets/export-template.html",
     );
     if (!fs.existsSync(templatePath)) {
-      return c.text("Export template not built yet. Run `npm run build`.", 500);
+      return new Response("Export template not built yet. Run `npm run build`.", {
+        status: 500,
+      });
     }
 
     const snapshot = await buildPortableSnapshot(doc, ctx.prefs.get(), {
       includeAnnotations,
+      renderedDiagrams,
       readSnippet: async (filePath, from, to) => {
         try {
           const full = resolveConfinedFile(filePath, ctx.workspaceRoot);
@@ -742,6 +747,24 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
         "Content-Disposition": `attachment; filename="${fileName}"`,
       },
     });
+  }
+
+  app.get("/api/doc/:id/export", (c) =>
+    handleExportRequest(c.req.param("id"), c.req.query("notes") !== "false"),
+  );
+
+  app.post("/api/doc/:id/export", async (c) => {
+    const body = z
+      .object({
+        includeAnnotations: z.boolean().optional(),
+        renderedDiagrams: z.record(z.string(), z.string()).optional(),
+      })
+      .parse(await c.req.json());
+    return handleExportRequest(
+      c.req.param("id"),
+      body.includeAnnotations ?? true,
+      body.renderedDiagrams,
+    );
   });
 
   app.post("/api/doc/:id/revisions/:rev/restore", (c) => {

@@ -8,13 +8,18 @@ type DiagramBlockData = Extract<ScratchpadBlock, { type: "diagram" }>;
 
 export function DiagramBlock({
   block,
+  themeId,
+  themeVars,
   onAnnotateBlock,
 }: {
   block: DiagramBlockData;
+  themeId?: string;
+  themeVars?: Record<string, string>;
   onAnnotateBlock?: () => void;
 }) {
   const { renderers, onToastSuccess, onToastError } = useScratchpadAdapter();
   const Markdown = renderers.Markdown;
+  const DiagramRenderer = renderers.Diagram;
   const [zoom, setZoom] = useState(1);
   const [selectedDetail, setSelectedDetail] = useState<string | null>(null);
   const diagramWrapRef = useRef<HTMLDivElement>(null);
@@ -92,9 +97,10 @@ export function DiagramBlock({
 
       <div
         ref={diagramWrapRef}
+        data-scratchpad-diagram={block.id}
         data-no-sidebar-swipe
         data-no-secondary-panel-swipe
-        className="overflow-auto rounded-md border border-border/50 bg-background/50 p-3"
+        className="overflow-auto rounded-lg border border-border/60 bg-card/60 p-4"
       >
         <div
           style={{
@@ -102,7 +108,16 @@ export function DiagramBlock({
             transformOrigin: "top left",
           }}
         >
-          <Markdown content={fenced} />
+          {DiagramRenderer ? (
+            <DiagramRenderer
+              blockId={block.id}
+              source={block.mermaid}
+              themeId={themeId}
+              themeVars={themeVars}
+            />
+          ) : (
+            <Markdown content={fenced} />
+          )}
         </div>
       </div>
 

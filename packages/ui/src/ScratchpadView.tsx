@@ -1065,6 +1065,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         {renderBlockBody(projectBlockWithTasks(block, doc!.tasks ?? []), {
           threadId,
           editMode,
+          themeId,
           themeMode: activeTheme.mode,
           themeVars: activeTheme.vars,
           annotations: blockNotes,
@@ -1573,7 +1574,21 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                         type="button"
                         onClick={() => {
                           setSettingsOpen(false);
-                          void onExportHtml(threadId, doc.title);
+                          // Capture any already-rendered diagram SVGs so exported HTML needs zero Mermaid JS
+                          const renderedDiagrams: Record<string, string> = {};
+                          const root = scrollContainerRef.current;
+                          if (root) {
+                            for (const el of Array.from(
+                              root.querySelectorAll("[data-scratchpad-diagram]"),
+                            )) {
+                              const bid = el.getAttribute("data-scratchpad-diagram");
+                              const svg = el.querySelector("svg");
+                              if (bid && svg) {
+                                renderedDiagrams[bid] = svg.outerHTML;
+                              }
+                            }
+                          }
+                          void onExportHtml(threadId, doc.title, renderedDiagrams);
                         }}
                         className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                       >
@@ -2005,6 +2020,7 @@ function renderBlockBody(
   handlers: {
     threadId: string;
     editMode: boolean;
+    themeId: ScratchpadThemeId;
     themeMode: "light" | "dark" | "inherit";
     themeVars: Record<string, string>;
     annotations: ScratchpadDocument["annotations"];
@@ -2112,6 +2128,8 @@ function renderBlockBody(
       return (
         <DiagramBlock
           block={block}
+          themeId={handlers.themeId}
+          themeVars={handlers.themeVars}
           onAnnotateBlock={handlers.onAnnotateBlock}
         />
       );

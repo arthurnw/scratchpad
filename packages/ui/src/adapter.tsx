@@ -204,6 +204,13 @@ export interface ScratchpadRenderers {
     selectedRange?: { start: number; end: number } | null;
     onSelectLines?: (range: { start: number; end: number } | null) => void;
   }>;
+  /** Optional dedicated Mermaid diagram renderer (hand-drawn in live UI, pre-rendered SVG in HTML export) */
+  Diagram?: ComponentType<{
+    blockId: string;
+    source: string;
+    themeId?: string;
+    themeVars?: Record<string, string>;
+  }>;
   Icon: ComponentType<{
     name: string;
     fallback?: string;
@@ -217,7 +224,11 @@ export interface ScratchpadAdapter {
   renderers: ScratchpadRenderers;
   onInsertToChat?: (text: string) => void;
   onSendToAgent?: (text: string) => Promise<void>;
-  onExportHtml?: (sessionId: string, title: string) => Promise<void>;
+  onExportHtml?: (
+    sessionId: string,
+    title: string,
+    renderedDiagrams?: Record<string, string>,
+  ) => Promise<void>;
   onCopyText: (text: string) => Promise<boolean>;
   onToastSuccess: (message: string) => void;
   onToastError: (fallbackMessage: string, error?: unknown) => void;
