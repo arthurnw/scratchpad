@@ -1154,7 +1154,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <span>My Notes</span>
+                <span>Notes</span>
                 {hasPersonalNotesContent && (
                   <span className="size-1.5 rounded-full bg-primary" />
                 )}
@@ -1194,7 +1194,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                 onClick={() => setActiveTab("__my_notes__")}
                 className="font-medium text-primary underline-offset-2 hover:underline"
               >
-                My Notes
+                Notes
               </button>{" "}
               for your private scratchpad.
             </p>
@@ -2029,7 +2029,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
               }`}
               title="Private WYSIWYG scratchpad — hidden from agents"
             >
-              <span>My Notes</span>
+              <span>Notes</span>
               {hasPersonalNotesContent && (
                 <span className="size-1.5 rounded-full bg-primary" />
               )}

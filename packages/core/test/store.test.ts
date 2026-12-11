@@ -446,7 +446,7 @@ describe("ScratchpadStore", () => {
       proactive: true,
       pageSplitThreshold: "compact",
     });
-    assert.ok(proactiveHint && proactiveHint.includes("Reach for Scratchpad first"));
+    assert.ok(proactiveHint && /reach for scratchpad first/i.test(proactiveHint));
     assert.ok(proactiveHint && proactiveHint.includes(">3 blocks"));
 
     // Agent setDoc does not touch personal notes

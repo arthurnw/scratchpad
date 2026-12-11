@@ -1549,7 +1549,13 @@ export class ScratchpadStore {
             : "Once the canvas grows beyond ~5–6 blocks (~2–3 screens of scrolling) or mixes distinct artifacts (e.g. a plan/decisions + a UI mockup), organize it into sub-tabs using `pages` (or `pageId` on `scratchpad_upsert_block`).";
 
       lines.push(
-        `Scratchpad (side panel) is your primary workspace for showing persistent visual or structured artifacts — UI mockups (\`html\` blocks), architecture diagrams, decision matrices, running task lists, specs, comparisons, and multi-file walkthroughs. Reach for Scratchpad first instead of dumping long tables/diagrams into chat or opening a sidebar browser preview, and update it incrementally as decisions and facts emerge. ${splitRule}`,
+        [
+          `# Scratchpad: your primary side-panel workspace`,
+          `Reach for Scratchpad FIRST whenever part of your work can be shown or evolved visually beside chat — UI mockups, architecture diagrams, decision matrices, running task lists/boards, specs, comparisons, charts, or multi-file walkthroughs. Prefer Scratchpad over dumping long tables/diagrams/plans into chat or opening a sidebar browser preview. Give a 1–2 sentence verdict in chat and do not restate what Scratchpad already shows.`,
+          `- **Show, don't write walls of text**: fit the typed block to the data — KPIs/counts: \`metrics\`; flows/systems: \`diagram\` (Mermaid); tasks/plans: canonical \`tasks[]\` projected into \`checklist\`/\`board\`/\`timeline\`; tradeoffs: \`decision\` or \`variants\`; structured comparisons: \`table\`; trends: \`chart\`; verification: \`acceptance\`; multi-file review: \`code_tour\`; before/after shots: \`compare\`; interactive UI mockups/prototypes: \`html\` (\`fullBleed: true\` on its own sub-tab). Keep \`markdown\` blocks short and scannable (1–4 lines or tight callouts); if prose grows long, break it into visual blocks or a multi-column \`layout\` grid.`,
+          `- **Update incrementally**: use \`scratchpad_upsert_block\` and \`scratchpad_task_update\` as decisions and facts emerge instead of rewriting the whole canvas.`,
+          `- **Sub-tabs**: ${splitRule}`,
+        ].join("\n"),
       );
     }
 
