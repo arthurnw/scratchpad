@@ -38,9 +38,9 @@ interface NotesSidebarProps {
   ) => Promise<void>;
   onAddDocumentNote: (point?: { x: number; y: number }) => void;
   onJumpToBlock: (blockId: string, anchor?: AnnotationAnchor) => void;
-  hoveredAnnotationId?: string | null;
-  focusedAnnotationId?: string | null;
-  onHoverAnnotation?: (id: string | null) => void;
+  hoveredAnnotationIds?: string[];
+  focusedAnnotationIds?: string[];
+  onHoverAnnotations?: (ids: string[]) => void;
   onClose: () => void;
 }
 
@@ -71,9 +71,9 @@ export function NotesSidebar({
   onEditReply,
   onAddDocumentNote,
   onJumpToBlock,
-  hoveredAnnotationId,
-  focusedAnnotationId,
-  onHoverAnnotation,
+  hoveredAnnotationIds,
+  focusedAnnotationIds,
+  onHoverAnnotations,
   onClose,
 }: NotesSidebarProps) {
   const { transport, onToastError } = useScratchpadAdapter();
@@ -535,14 +535,15 @@ export function NotesSidebar({
               editingTarget?.kind === "note" && editingTarget.noteId === note.id;
 
             const isActive =
-              hoveredAnnotationId === note.id || focusedAnnotationId === note.id;
+              Boolean(hoveredAnnotationIds?.includes(note.id)) ||
+              Boolean(focusedAnnotationIds?.includes(note.id));
 
             return (
               <div
                 key={note.id}
                 data-sidebar-note-id={note.id}
-                onMouseEnter={() => onHoverAnnotation?.(note.id)}
-                onMouseLeave={() => onHoverAnnotation?.(null)}
+                onMouseEnter={() => onHoverAnnotations?.([note.id])}
+                onMouseLeave={() => onHoverAnnotations?.([])}
                 className={`group rounded-lg border text-xs transition-all ${
                   isActive
                     ? "border-primary/70 bg-background ring-2 ring-primary/30 shadow-xs"

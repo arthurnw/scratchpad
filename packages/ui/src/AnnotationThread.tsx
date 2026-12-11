@@ -3,6 +3,7 @@ import { useScratchpadAdapter } from "./adapter.tsx";
 import { Button, Icon } from "./primitives.tsx";
 import { formatAnchorLabel } from "@arthurnw/scratchpad-core/format";
 import type { AnnotationAnchor, ScratchpadAnnotation } from "@arthurnw/scratchpad-core/schema";
+import { useAnnotationUi } from "./AnchorNotePin.tsx";
 
 export interface AnnotationComposerState {
   blockId: string;
@@ -61,6 +62,7 @@ export function AnnotationThread({
   onSubmitCompose,
 }: AnnotationThreadProps) {
   const { transport, onToastError } = useScratchpadAdapter();
+  const annotationUi = useAnnotationUi();
 
   const [draft, setDraft] = useState("");
   const [images, setImages] = useState<string[]>([]);
@@ -313,15 +315,23 @@ export function AnnotationThread({
         const anchorLabel = formatAnchorLabel(note.anchor);
         const isEditingNote =
           editingTarget?.kind === "note" && editingTarget.noteId === note.id;
+        const isActive =
+          annotationUi?.hoveredAnnotationIds.includes(note.id) ||
+          annotationUi?.focusedAnnotationIds.includes(note.id);
         return (
           <div
             key={note.id}
-            className={`group flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-xs ${
-              note.resolved
-                ? "border-border/40 bg-background/40 text-muted-foreground opacity-75"
-                : note.author === "agent"
-                  ? "border-primary/30 bg-primary/5 text-foreground"
-                  : "border-border bg-background text-foreground"
+            data-inline-note-id={note.id}
+            onMouseEnter={() => annotationUi?.setHoveredAnnotationIds([note.id])}
+            onMouseLeave={() => annotationUi?.setHoveredAnnotationIds([])}
+            className={`group flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-all ${
+              isActive
+                ? "border-primary/70 bg-background text-foreground ring-2 ring-primary/30 shadow-2xs"
+                : note.resolved
+                  ? "border-border/40 bg-background/40 text-muted-foreground opacity-75"
+                  : note.author === "agent"
+                    ? "border-primary/30 bg-primary/5 text-foreground"
+                    : "border-border bg-background text-foreground"
             }`}
           >
             <Icon

@@ -193,11 +193,11 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
   );
   const [sending, setSending] = useState(false);
   const [noteJumpIndex, setNoteJumpIndex] = useState(0);
-  const [hoveredAnnotationId, setHoveredAnnotationId] = useState<string | null>(
-    null,
+  const [hoveredAnnotationIds, setHoveredAnnotationIds] = useState<string[]>(
+    [],
   );
-  const [focusedAnnotationId, setFocusedAnnotationId] = useState<string | null>(
-    null,
+  const [focusedAnnotationIds, setFocusedAnnotationIds] = useState<string[]>(
+    [],
   );
   const [anchorPopover, setAnchorPopover] = useState<{
     blockId: string;
@@ -965,23 +965,32 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
     }
   }
 
+  function focusAnnotations(ids: string[], selectorAttr: string) {
+    if (ids.length === 0) return;
+    setFocusedAnnotationIds(ids);
+    if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+    focusTimerRef.current = setTimeout(() => {
+      setFocusedAnnotationIds([]);
+    }, 1800);
+    const firstEl = document.querySelector(
+      `[${selectorAttr}="${CSS.escape(ids[0])}"]`,
+    );
+    firstEl?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
   function handlePinClick(
     blockId: string,
     anchor: AnnotationAnchor,
     notes: ScratchpadDocument["annotations"],
     anchorEl: HTMLElement,
   ) {
-    if (annotationMode === "sidebar" && sidebarOpen && notes.length > 0) {
-      const targetId = notes[0].id;
-      setFocusedAnnotationId(targetId);
-      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
-      focusTimerRef.current = setTimeout(() => {
-        setFocusedAnnotationId((cur) => (cur === targetId ? null : cur));
-      }, 1800);
-      const sidebarCard = document.querySelector(
-        `[data-sidebar-note-id="${CSS.escape(targetId)}"]`,
-      );
-      sidebarCard?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const ids = notes.map((n) => n.id);
+    if (annotationMode === "sidebar" && sidebarOpen && ids.length > 0) {
+      focusAnnotations(ids, "data-sidebar-note-id");
+      return;
+    }
+    if (annotationMode === "inline" && ids.length > 0) {
+      focusAnnotations(ids, "data-inline-note-id");
       return;
     }
 
@@ -2180,9 +2189,9 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
           annotations: doc.annotations,
           annotationMode,
           sidebarOpen: showSidebar,
-          hoveredAnnotationId,
-          setHoveredAnnotationId,
-          focusedAnnotationId,
+          hoveredAnnotationIds,
+          setHoveredAnnotationIds,
+          focusedAnnotationIds,
           onPinClick: handlePinClick,
         }}
       >
@@ -2414,9 +2423,9 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               openComposer("__canvas__", { kind: "block" }, point)
             }
             onJumpToBlock={handleJumpToBlock}
-            hoveredAnnotationId={hoveredAnnotationId}
-            focusedAnnotationId={focusedAnnotationId}
-            onHoverAnnotation={setHoveredAnnotationId}
+            hoveredAnnotationIds={hoveredAnnotationIds}
+            focusedAnnotationIds={focusedAnnotationIds}
+            onHoverAnnotations={setHoveredAnnotationIds}
             onClose={() => setSidebarOpen(false)}
           />
         )}
@@ -2444,9 +2453,9 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               top: anchorPopover.top,
               width: "min(340px, calc(100vw - 24px))",
             }}
-            className="fixed z-50 max-h-[60vh] overflow-y-auto rounded-lg border border-border bg-popover p-2.5 text-popover-foreground shadow-xl"
+            className="fixed z-50 rounded-lg border border-border bg-card text-card-foreground shadow-xl"
           >
-            <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 border-b border-border/50 px-2.5 py-1.5">
               <span className="truncate text-[11px] font-medium text-muted-foreground">
                 {targetLabel}
               </span>
@@ -2475,6 +2484,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                 </button>
               </div>
             </div>
+            <div className="max-h-[60vh] overflow-y-auto p-2">
             {scopedNotes.length === 0 ? (
               <p className="py-2 text-center text-xs text-muted-foreground">
                 No open notes on this item.
@@ -2505,6 +2515,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                 }
               />
             )}
+            </div>
           </div>
         );
       })()}

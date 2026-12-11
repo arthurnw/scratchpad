@@ -109,16 +109,16 @@ export function ImageBlock({
           {pointNotes.map((note, idx) => {
             if (note.anchor?.kind !== "point") return null;
             const isHighlighted =
-              annotationUi?.hoveredAnnotationId === note.id ||
-              annotationUi?.focusedAnnotationId === note.id;
+              annotationUi?.hoveredAnnotationIds.includes(note.id) ||
+              annotationUi?.focusedAnnotationIds.includes(note.id);
             return (
               <button
                 key={note.id}
                 type="button"
                 data-scratchpad-anchor={anchorKey(note.anchor)}
                 title={note.body}
-                onMouseEnter={() => annotationUi?.setHoveredAnnotationId(note.id)}
-                onMouseLeave={() => annotationUi?.setHoveredAnnotationId(null)}
+                onMouseEnter={() => annotationUi?.setHoveredAnnotationIds([note.id])}
+                onMouseLeave={() => annotationUi?.setHoveredAnnotationIds([])}
                 onClick={(e) => {
                   e.stopPropagation();
                   annotationUi?.onPinClick(

@@ -31,9 +31,9 @@ export interface AnnotationUiContextValue {
   annotations: ScratchpadAnnotation[];
   annotationMode: AnnotationDisplayMode;
   sidebarOpen: boolean;
-  hoveredAnnotationId: string | null;
-  setHoveredAnnotationId: (id: string | null) => void;
-  focusedAnnotationId: string | null;
+  hoveredAnnotationIds: string[];
+  setHoveredAnnotationIds: (ids: string[]) => void;
+  focusedAnnotationIds: string[];
   onPinClick: (
     blockId: string,
     anchor: AnnotationAnchor,
@@ -81,7 +81,8 @@ export function getAnchorState(
   );
   const isHighlighted = notes.some(
     (n) =>
-      n.id === ctx.hoveredAnnotationId || n.id === ctx.focusedAnnotationId,
+      ctx.hoveredAnnotationIds.includes(n.id) ||
+      ctx.focusedAnnotationIds.includes(n.id),
   );
   return { notes, hasNotes: notes.length > 0, isHighlighted };
 }
@@ -125,22 +126,22 @@ export function AnchorNotePin({
     <button
       type="button"
       onClick={handleClick}
-      onMouseEnter={() => ctx.setHoveredAnnotationId(notes[0].id)}
-      onMouseLeave={() => ctx.setHoveredAnnotationId(null)}
+      onMouseEnter={() => ctx.setHoveredAnnotationIds(notes.map((n) => n.id))}
+      onMouseLeave={() => ctx.setHoveredAnnotationIds([])}
       title={preview}
       aria-label={
         notes.length === 1
           ? `View note: ${notes[0].body}`
           : `View ${notes.length} notes on this item`
       }
-      className={`inline-flex shrink-0 items-center justify-center gap-0.5 rounded-full rounded-bl-[3px] bg-primary text-primary-foreground shadow-sm ring-2 ring-background transition hover:scale-105 ${
-        notes.length > 1 ? "h-5 px-1.5 text-[10px] font-semibold" : "size-5"
-      } ${
-        isHighlighted ? "scale-110 ring-primary/40" : ""
+      className={`inline-flex h-6 shrink-0 items-center justify-center gap-1 rounded-md border px-1.5 text-[11px] font-medium leading-none transition-colors ${
+        isHighlighted
+          ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+          : "border-primary/25 bg-primary/12 text-primary hover:bg-primary/20"
       } ${className}`}
     >
-      <Icon name="MessageSquare" className="size-2.5" />
-      {notes.length > 1 && <span className="leading-none">{notes.length}</span>}
+      <Icon name="MessageSquare" className="size-3" />
+      <span className="tabular-nums">{notes.length}</span>
     </button>
   );
 }
