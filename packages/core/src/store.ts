@@ -1550,10 +1550,11 @@ export class ScratchpadStore {
 
       lines.push(
         [
-          `# Scratchpad: your primary side-panel workspace`,
-          `Reach for Scratchpad FIRST whenever part of your work can be shown or evolved visually beside chat — UI mockups, architecture diagrams, decision matrices, running task lists/boards, specs, comparisons, charts, or multi-file walkthroughs. Prefer Scratchpad over dumping long tables/diagrams/plans into chat or opening a sidebar browser preview. Give a 1–2 sentence verdict in chat and do not restate what Scratchpad already shows.`,
-          `- **Show, don't write walls of text**: fit the typed block to the data — KPIs/counts: \`metrics\`; flows/systems: \`diagram\` (Mermaid); tasks/plans: canonical \`tasks[]\` projected into \`checklist\`/\`board\`/\`timeline\`; tradeoffs: \`decision\` or \`variants\`; structured comparisons: \`table\`; trends: \`chart\`; verification: \`acceptance\`; multi-file review: \`code_tour\`; before/after shots: \`compare\`; interactive UI mockups/prototypes: \`html\` (\`fullBleed: true\` on its own sub-tab). Keep \`markdown\` blocks short and scannable (1–4 lines or tight callouts); if prose grows long, break it into visual blocks or a multi-column \`layout\` grid.`,
-          `- **Update incrementally**: use \`scratchpad_upsert_block\` and \`scratchpad_task_update\` as decisions and facts emerge instead of rewriting the whole canvas.`,
+          `# Scratchpad: persistent side-panel workspace`,
+          `Use Scratchpad when an artifact outgrows a chat message OR needs to stay visible and evolve across turns — interactive UI mockups (\`html\`, \`fullBleed: true\` on its own sub-tab), architecture diagrams, running task lists/boards, living specs or decision matrices, multi-file code tours, large comparisons, or anything the user will annotate, edit in place, or export.`,
+          `- **Boundary with inline chat UI**: prefer normal chat replies or inline UI cards for quick, point-in-time answers that fit comfortably in chat (test runs, build logs, single charts, quick one-off decisions). Use Scratchpad once something is too wide/complex for chat, replaces a sidebar browser preview, or will be iterated on over multiple turns. Never duplicate the same artifact in both.`,
+          `- **Show, don't write walls of text**: fit the typed block to the data — KPIs/counts: \`metrics\`; flows/systems: \`diagram\` (Mermaid); tasks/plans: canonical \`tasks[]\` projected into \`checklist\`/\`board\`/\`timeline\`; tradeoffs: \`decision\` or \`variants\`; structured comparisons: \`table\`; trends: \`chart\`; verification: \`acceptance\`; multi-file review: \`code_tour\`; before/after shots: \`compare\`; interactive mockups: \`html\`. Keep \`markdown\` blocks short (1–4 lines or tight callouts); break long prose into visual blocks or a multi-column \`layout\` grid. Give a 1–2 sentence verdict in chat without restating the canvas.`,
+          `- **Update incrementally**: use \`scratchpad_upsert_block\` and \`scratchpad_task_update\` in place instead of rewriting the whole canvas.`,
           `- **Sub-tabs**: ${splitRule}`,
         ].join("\n"),
       );
