@@ -450,6 +450,20 @@ export const AnnotationAnchorSchema = z.discriminatedUnion("kind", [
     x: z.number().finite().min(0).max(100),
     y: z.number().finite().min(0).max(100),
   }),
+  z
+    .object({
+      kind: z.literal("rect"),
+      x: z.number().finite().min(0).max(100),
+      y: z.number().finite().min(0).max(100),
+      width: z.number().finite().gt(0).max(100),
+      height: z.number().finite().gt(0).max(100),
+      excerpt: z.string().max(500).optional(),
+      pageId: z.string().max(120).optional(),
+    })
+    .refine(
+      (r) => r.x + r.width <= 100.01 && r.y + r.height <= 100.01,
+      { message: "Rect anchor bounds must stay within 0–100%" },
+    ),
 ]);
 export type AnnotationAnchor = z.infer<typeof AnnotationAnchorSchema>;
 

@@ -24,6 +24,8 @@ export function anchorKey(anchor?: AnnotationAnchor): string {
       return `quote:${anchor.quote}`;
     case "point":
       return `point:${anchor.x},${anchor.y}`;
+    case "rect":
+      return `rect:${anchor.x},${anchor.y},${anchor.width},${anchor.height}`;
   }
 }
 

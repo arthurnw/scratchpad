@@ -24,6 +24,7 @@ import {
   type ChecklistStatus,
   type InputValue,
   type PageSplitThreshold,
+  type ScratchpadAnnotation,
   type ScratchpadBlock,
   type ScratchpadDocument,
   type ScratchpadPage,
@@ -52,6 +53,15 @@ import {
   extractReferencedBlockIds,
 } from "./HtmlLayoutRenderer";
 import { NotesSidebar } from "./NotesSidebar";
+import { RectAnnotationsLayer } from "./RectAnnotationsLayer.tsx";
+import {
+  AreaAnnotationBanner,
+  AreaDragOverlay,
+  BoxSelectSvg,
+  computeRectBadgeLabels,
+  getActiveDraftRect,
+  useAreaAnnotation,
+} from "./AreaAnnotation.tsx";
 import { AcceptanceBlock } from "./blocks/AcceptanceBlock";
 import { BoardBlock } from "./blocks/BoardBlock";
 import { ChartBlock } from "./blocks/ChartBlock";
@@ -208,6 +218,26 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
   const anchorPopoverRef = useRef<HTMLDivElement>(null);
   const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const canvasContentRef = useRef<HTMLDivElement>(null);
+  const fullBleedWrapRef = useRef<HTMLDivElement>(null);
+
+  const {
+    areaAnnotateMode,
+    dragBox,
+    setDragBox,
+    toggleAreaAnnotateMode,
+    exitAreaAnnotateMode,
+    finishAreaDrag,
+  } = useAreaAnnotation({
+    canvasContentRef,
+    fullBleedWrapRef,
+    onOpenComposer: (blockId, anchor, point, captureSnapshot) =>
+      openComposer(blockId, anchor, point, captureSnapshot),
+    onExitOtherModes: () => {
+      setEditMode(false);
+      setPresentMode(false);
+    },
+  });
   const railSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -302,6 +332,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
     if (scrollContainerRef.current) {
       savedScrollTopRef.current = scrollContainerRef.current.scrollTop;
     }
+    exitAreaAnnotateMode();
     setEditMode((v) => !v);
   }
 
@@ -596,6 +627,16 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
     function onKeyDown(e: KeyboardEvent) {
       // Escape exits reading mode or edit mode even if no popover is open
       if (e.key === "Escape") {
+        if (dragBox) {
+          e.preventDefault();
+          setDragBox(null);
+          return;
+        }
+        if (areaAnnotateMode) {
+          e.preventDefault();
+          exitAreaAnnotateMode();
+          return;
+        }
         if (presentMode) {
           e.preventDefault();
           setPresentMode(false);
@@ -642,13 +683,17 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       if (!doc) return;
 
       const lower = key.toLowerCase();
-      if (lower === "e") {
+      if (lower === "a") {
+        e.preventDefault();
+        toggleAreaAnnotateMode();
+      } else if (lower === "e") {
         e.preventDefault();
         setPresentMode(false);
         toggleEditMode();
       } else if (lower === "p") {
         e.preventDefault();
         setEditMode(false);
+        exitAreaAnnotateMode();
         setPresentMode((v) => !v);
       } else if (lower === "b") {
         if (annotationMode === "sidebar") {
@@ -689,6 +734,8 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
     transport,
     presentMode,
     editMode,
+    areaAnnotateMode,
+    dragBox,
     annotationMode,
     settingsView,
     renderers.PersonalNotes,
@@ -1199,6 +1246,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
     blockId: string,
     anchor: AnnotationAnchor,
     point?: { x: number; y: number },
+    captureSnapshot?: () => Promise<string | null>,
   ) {
     let resolvedPoint = point;
     if (!resolvedPoint) {
@@ -1217,7 +1265,13 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       }
     }
     const scopeLabel = blockLabel(blocksById.get(blockId), blockId);
-    setComposeReq({ blockId, scopeLabel, anchor, point: resolvedPoint });
+    setComposeReq({
+      blockId,
+      scopeLabel,
+      anchor,
+      point: resolvedPoint,
+      captureSnapshot,
+    });
   }
 
   function captureRenderedDiagrams(): Record<string, string> {
@@ -1235,6 +1289,34 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       }
     }
     return renderedDiagrams;
+  }
+
+  const rectBadgeLabels = computeRectBadgeLabels(doc.annotations);
+  const activeDraftRect = getActiveDraftRect(composeReq);
+
+  const canvasRectAnnotations = canvasAnnotations.filter(
+    (a) =>
+      !a.resolved &&
+      a.anchor?.kind === "rect" &&
+      (!a.anchor.pageId || a.anchor.pageId === activePage?.id),
+  );
+
+  function renderRectLayer(
+    notes: ScratchpadAnnotation[],
+    targetBlockId: string,
+  ) {
+    if (presentMode) return null;
+    return (
+      <RectAnnotationsLayer
+        annotations={notes}
+        badgeLabels={rectBadgeLabels}
+        draftRect={
+          activeDraftRect?.blockId === targetBlockId
+            ? activeDraftRect.rect
+            : null
+        }
+      />
+    );
   }
 
   function renderMountedBlock(
@@ -1264,6 +1346,11 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
         variant={variant}
         hasInternalNoteButton={hasInternalNoteButton}
         justUpdated={recentlyUpdatedIds.has(block.id)}
+        rectBadgeLabels={rectBadgeLabels}
+        draftRect={
+          activeDraftRect?.blockId === block.id ? activeDraftRect.rect : null
+        }
+        hideRectOverlays={presentMode}
         headerActions={
           <BlockMenuButton
             block={block}
@@ -1425,6 +1512,28 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          {/* Drag-a-box area annotation toggle */}
+          {!isMyNotesTab && (
+            <Button
+              type="button"
+              variant={areaAnnotateMode ? "secondary" : "ghost"}
+              size="icon"
+              className={`size-7 ${
+                areaAnnotateMode
+                  ? "text-primary"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+              aria-label={
+                areaAnnotateMode
+                  ? "Exit area annotation mode (Esc)"
+                  : "Annotate area — drag a box (A)"
+              }
+              onClick={toggleAreaAnnotateMode}
+            >
+              <BoxSelectSvg className="size-3.5" />
+            </Button>
+          )}
+
           {/* Add document-level note */}
           {!isFullBleedHtml && (
             <Button
@@ -1544,6 +1653,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                         <div className="space-y-1">
                           {(
                             [
+                              ["A", "Annotate area (drag box)"],
                               ["E", "Toggle edit in place"],
                               ["P", "Toggle reading mode"],
                               ["B", "Toggle notes side rail"],
@@ -2183,6 +2293,11 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
         </div>
       )}
 
+      {/* Area annotation mode rail */}
+      {areaAnnotateMode && !presentMode && !isMyNotesTab && (
+        <AreaAnnotationBanner onDone={exitAreaAnnotateMode} />
+      )}
+
       {/* Main area + optional Plannotator-style Notes Sidebar */}
       <AnnotationUiProvider
         value={{
@@ -2206,30 +2321,39 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               onCopyText={onCopyText}
             />
           </div>
-        ) : isFullBleedHtml && visibleBlocks[0]?.type === "html" ? (
-          <div className="min-h-0 flex-1">
-            <HtmlBlock
-              block={visibleBlocks[0]}
-              fullBleed
-              themeVars={activeTheme.vars}
-              onUpdateState={(state) =>
-                void handleUpdateHtmlState(visibleBlocks[0].id, state)
-              }
-              onProposeToChat={(text) => handleInsertToComposer(text)}
-            />
-          </div>
-        ) : activeLayout ? (
-          <div
-            ref={scrollContainerRef}
-            className="scratchpad-scaled min-h-0 flex-1 overflow-y-auto"
-          >
-            <div
-              className={
-                presentMode
-                  ? "mx-auto max-w-3xl space-y-6 px-8 py-8"
-                  : "mx-auto max-w-4xl space-y-5 px-5 py-4"
-              }
-            >
+        ) : (
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            {isFullBleedHtml && visibleBlocks[0]?.type === "html" ? (
+              <div ref={fullBleedWrapRef} className="relative min-h-0 flex-1">
+                <HtmlBlock
+                  block={visibleBlocks[0]}
+                  fullBleed
+                  themeVars={activeTheme.vars}
+                  onUpdateState={(state) =>
+                    void handleUpdateHtmlState(visibleBlocks[0].id, state)
+                  }
+                  onProposeToChat={(text) => handleInsertToComposer(text)}
+                />
+                {renderRectLayer(
+                  doc.annotations.filter(
+                    (a) => a.blockId === visibleBlocks[0].id,
+                  ),
+                  visibleBlocks[0].id,
+                )}
+              </div>
+            ) : activeLayout ? (
+              <div
+                ref={scrollContainerRef}
+                className="scratchpad-scaled min-h-0 flex-1 overflow-y-auto"
+              >
+                <div
+                  ref={canvasContentRef}
+                  className={
+                    presentMode
+                      ? "relative mx-auto max-w-3xl space-y-6 px-8 py-8"
+                      : "relative mx-auto max-w-4xl space-y-5 px-5 py-4"
+                  }
+                >
             {presentMode && (
               <div className="border-b border-border/60 pb-4">
                 <h1 className="scratchpad-doc-title text-2xl font-semibold text-foreground">
@@ -2334,6 +2458,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                 </div>
               </section>
             )}
+            {renderRectLayer(canvasRectAnnotations, "__canvas__")}
             </div>
           </div>
         ) : (
@@ -2342,10 +2467,11 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             className="scratchpad-scaled min-h-0 flex-1 overflow-y-auto"
           >
             <div
+              ref={canvasContentRef}
               className={
                 presentMode
-                  ? "mx-auto max-w-3xl space-y-5 px-8 py-8"
-                  : "mx-auto max-w-4xl space-y-4 px-5 py-4"
+                  ? "relative mx-auto max-w-3xl space-y-5 px-8 py-8"
+                  : "relative mx-auto max-w-4xl space-y-4 px-5 py-4"
               }
             >
             {visibleBlocks.map((block) => renderMountedBlock(block, "card"))}
@@ -2381,7 +2507,24 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                 </div>
               </section>
             )}
+            {renderRectLayer(canvasRectAnnotations, "__canvas__")}
             </div>
+          </div>
+        )}
+
+            <AreaDragOverlay
+              active={areaAnnotateMode && !presentMode}
+              dragBox={dragBox}
+              onDragChange={setDragBox}
+              onStartDrag={() => setComposeReq(null)}
+              onFinishDrag={(selection) =>
+                void finishAreaDrag(selection, {
+                  isFullBleedHtml,
+                  fullBleedBlockId: visibleBlocks[0]?.id,
+                  activePageId: activePage?.id,
+                })
+              }
+            />
           </div>
         )}
 

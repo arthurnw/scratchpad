@@ -3,6 +3,7 @@ import { useScratchpadAdapter } from "./adapter.tsx";
 import { Button, Icon } from "./primitives.tsx";
 import { formatAnchorLabel } from "@arthurnw/scratchpad-core/format";
 import type { AnnotationAnchor } from "@arthurnw/scratchpad-core/schema";
+import { FLOATING_COMPOSER_ATTR } from "./rectBridge.ts";
 
 export interface FloatingComposeRequest {
   blockId: string;
@@ -10,6 +11,8 @@ export interface FloatingComposeRequest {
   anchor: AnnotationAnchor;
   /** Viewport coordinates near where the user clicked or selected */
   point?: { x: number; y: number };
+  /** Optional async PNG data-URL capture (e.g. auto-cropped area screenshot) */
+  captureSnapshot?: () => Promise<string | null>;
 }
 
 interface FloatingNoteComposerProps {
@@ -34,6 +37,7 @@ export function FloatingNoteComposer({
   const [draft, setDraft] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [capturing, setCapturing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [lineStart, setLineStart] = useState<number>(
     request.anchor.kind === "lines" ? request.anchor.start : 1,
@@ -48,6 +52,34 @@ export function FloatingNoteComposer({
       setLineEnd(request.anchor.end);
     }
   }, [request.anchor]);
+
+  useEffect(() => {
+    setImages([]);
+    if (!request.captureSnapshot) {
+      setCapturing(false);
+      return;
+    }
+    let cancelled = false;
+    setCapturing(true);
+    void request
+      .captureSnapshot()
+      .then(async (dataUrl) => {
+        if (cancelled || !dataUrl) return;
+        const uploaded = await transport.uploadNoteImage(threadId, dataUrl);
+        if (!cancelled && uploaded?.path) {
+          setImages((prev) =>
+            prev.includes(uploaded.path) ? prev : [uploaded.path, ...prev],
+          );
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setCapturing(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [request, threadId, transport]);
 
   // Clamp floating card cleanly within the viewport near the selection/click
   const cardW = 340;
@@ -131,6 +163,7 @@ export function FloatingNoteComposer({
 
   return (
     <div
+      {...{ [FLOATING_COMPOSER_ATTR]: "" }}
       style={{ position: "fixed", left, top, width: cardW, zIndex: 50 }}
       className="rounded-lg border border-primary/50 bg-card p-3 text-card-foreground shadow-xl ring-1 ring-border/50"
     >
@@ -166,9 +199,11 @@ export function FloatingNoteComposer({
           <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
             <Icon name="Pin" className="size-3 shrink-0 text-primary" />
             <span className="truncate">
-              {request.anchor.kind !== "quote" && anchorLabel
-                ? `${request.scopeLabel} — ${anchorLabel}`
-                : request.scopeLabel}
+              {request.anchor.kind === "rect"
+                ? `${request.scopeLabel} — Selected area`
+                : request.anchor.kind !== "quote" && anchorLabel
+                  ? `${request.scopeLabel} — ${anchorLabel}`
+                  : request.scopeLabel}
             </span>
           </div>
         )}
@@ -185,6 +220,12 @@ export function FloatingNoteComposer({
       {request.anchor.kind === "quote" && (
         <blockquote className="mb-2 max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-r border-l-2 border-primary/60 bg-muted/40 px-2.5 py-1.5 text-xs leading-relaxed text-foreground/90">
           “{request.anchor.quote}”
+        </blockquote>
+      )}
+
+      {request.anchor.kind === "rect" && request.anchor.excerpt && (
+        <blockquote className="mb-2 max-h-20 overflow-y-auto whitespace-pre-wrap break-words rounded-r border-l-2 border-primary/60 bg-muted/40 px-2.5 py-1.5 text-[11px] leading-relaxed text-foreground/85">
+          “{request.anchor.excerpt}”
         </blockquote>
       )}
 
@@ -236,7 +277,11 @@ export function FloatingNoteComposer({
 
       <div className="mt-2 flex items-center justify-between gap-2">
         <span className="text-[10px] text-muted-foreground">
-          {uploading ? "Uploading…" : "⌘V pastes screenshots"}
+          {capturing
+            ? "Capturing area…"
+            : uploading
+              ? "Uploading…"
+              : "⌘V pastes screenshots"}
         </span>
         <div className="flex items-center gap-1.5">
           <Button
@@ -255,6 +300,7 @@ export function FloatingNoteComposer({
             disabled={
               submitting ||
               uploading ||
+              capturing ||
               (!draft.trim() && images.length === 0)
             }
             onClick={() => void handleSubmit()}

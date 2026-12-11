@@ -425,6 +425,56 @@ describe("ScratchpadStore", () => {
     );
   });
 
+  it("stores and formats rect annotations with optional excerpt", () => {
+    const store = createStore();
+    store.setDoc("thr_rect", {
+      title: "Architecture",
+      blocks: [
+        { id: "arch", type: "diagram", title: "Pipeline", mermaid: "graph LR; A-->B" },
+      ],
+    });
+    const doc1 = store.addAnnotation("thr_rect", {
+      blockId: "arch",
+      body: "Rename this node",
+      anchor: {
+        kind: "rect",
+        x: 12.4,
+        y: 28.6,
+        width: 30.2,
+        height: 15.8,
+        excerpt: "Drafts view DIM_SURVEY_CODEBOOK_DRAFTS",
+      },
+    });
+    const note = doc1.annotations[0];
+    assert.equal(note.anchor?.kind, "rect");
+    if (note.anchor?.kind === "rect") {
+      assert.equal(note.anchor.x, 12.4);
+      assert.equal(note.anchor.excerpt, "Drafts view DIM_SURVEY_CODEBOOK_DRAFTS");
+    }
+
+    const chatText = formatAnnotationsForChat(doc1, true);
+    assert.ok(
+      chatText.includes("Area (12%, 29%, 30×16%): “Drafts view DIM_SURVEY_CODEBOOK_DRAFTS”"),
+      `Unexpected chatText: ${chatText}`,
+    );
+    assert.ok(chatText.includes("Rename this node"));
+
+    assert.throws(() =>
+      store.addAnnotation("thr_rect", {
+        blockId: "arch",
+        body: "Zero width",
+        anchor: { kind: "rect", x: 10, y: 10, width: 0, height: 10 },
+      }),
+    );
+    assert.throws(() =>
+      store.addAnnotation("thr_rect", {
+        blockId: "arch",
+        body: "Out of bounds",
+        anchor: { kind: "rect", x: 80, y: 10, width: 30, height: 10 },
+      }),
+    );
+  });
+
   it("deletes scratchpad on clear", () => {
     const store = createStore();
     store.setDoc("thr_3", {

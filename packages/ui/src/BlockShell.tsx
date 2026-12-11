@@ -8,6 +8,10 @@ import type {
   ScratchpadBlock,
 } from "@arthurnw/scratchpad-core/schema";
 import { AnnotationThread } from "./AnnotationThread";
+import {
+  RectAnnotationsLayer,
+  type DraftRectPreview,
+} from "./RectAnnotationsLayer.tsx";
 
 export type AnnotationDisplayMode = "sidebar" | "inline" | "popover";
 
@@ -47,6 +51,12 @@ interface BlockShellProps {
   hasInternalNoteButton?: boolean;
   /** Briefly highlights the block when the agent just updated it */
   justUpdated?: boolean;
+  /** Optional global badge label map (A, B, C...) for rect annotations */
+  rectBadgeLabels?: Map<string, string>;
+  /** Draft rect currently being composed on this block */
+  draftRect?: DraftRectPreview | null;
+  /** Hide spatial rect overlays (e.g. in present mode) */
+  hideRectOverlays?: boolean;
   children: ReactNode;
 }
 
@@ -68,6 +78,9 @@ export function BlockShell({
   variant = "card",
   hasInternalNoteButton = false,
   justUpdated = false,
+  rectBadgeLabels,
+  draftRect,
+  hideRectOverlays = false,
   children,
 }: BlockShellProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
@@ -189,6 +202,14 @@ export function BlockShell({
       </div>
     ) : null;
 
+  const rectLayer = !hideRectOverlays ? (
+    <RectAnnotationsLayer
+      annotations={annotations}
+      badgeLabels={rectBadgeLabels}
+      draftRect={draftRect}
+    />
+  ) : null;
+
   if (variant === "compact") {
     const showTopRow = Boolean(
       block.title || unresolvedCount > 0 || headerActions,
@@ -266,6 +287,8 @@ export function BlockShell({
           </div>
         )}
 
+        {rectLayer}
+
         {popoverOverlay}
 
         {annotationMode === "inline" && (
@@ -288,11 +311,11 @@ export function BlockShell({
   return (
     <section
       data-scratchpad-block={block.id}
-      className={`group/block overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-2xs transition-shadow ${
+      className={`group/block relative rounded-lg border border-border bg-card text-card-foreground shadow-2xs transition-shadow ${
         justUpdated ? "scratchpad-block-updated" : ""
       }`}
     >
-      <div className="flex items-center justify-between gap-2 border-b border-border/50 bg-muted/20 px-3 py-1.5">
+      <div className="flex items-center justify-between gap-2 rounded-t-lg border-b border-border/50 bg-muted/20 px-3 py-1.5">
         <div className="flex min-w-0 items-center gap-2">
           {block.title ? (
             <h3 className="truncate text-xs font-semibold text-foreground">
@@ -326,7 +349,11 @@ export function BlockShell({
         </div>
       </div>
 
-      <div className={flushBody ? "" : "p-3"}>{children}</div>
+      <div className={flushBody ? "overflow-hidden rounded-b-lg" : "p-3"}>
+        {children}
+      </div>
+
+      {rectLayer}
 
       {popoverOverlay}
 

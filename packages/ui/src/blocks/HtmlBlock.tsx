@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../primitives.tsx";
 import { Icon } from "../primitives.tsx";
+import {
+  HTML_IFRAME_ATTR,
+  buildIframeRectBridgeScript,
+} from "../rectBridge.ts";
 import type { ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
 
 type HtmlBlockData = Extract<ScratchpadBlock, { type: "html" }>;
@@ -113,6 +117,7 @@ html, body {
     );
     if (h > 0) post("height", { height: h });
   };
+${buildIframeRectBridgeScript()}
   window.addEventListener("load", reportHeight);
   if (typeof ResizeObserver !== "undefined") {
     const ro = new ResizeObserver(reportHeight);
@@ -288,6 +293,7 @@ export function HtmlBlock({
 
       <iframe
         ref={iframeRef}
+        {...{ [HTML_IFRAME_ATTR]: block.id }}
         title={block.title ?? `Scratchpad HTML (${block.id})`}
         sandbox="allow-scripts allow-forms"
         srcDoc={srcdoc}

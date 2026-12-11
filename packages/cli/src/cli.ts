@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  AnnotationAnchorSchema,
   ChecklistStatusSchema,
   ScratchpadBlockSchema,
   ScratchpadPrefsPatchSchema,
@@ -18,6 +19,7 @@ import {
   renderExportHtml,
   slugifyFilename,
   summarizeDocumentForAgent,
+  type AnnotationAnchor,
   type ChecklistStatus,
   type SessionGrantAccess,
   type TaskPriority,
@@ -922,7 +924,7 @@ try {
         console.log(`Usage:
   scratchpad note ls [-s SESSION] [--status open|done|all] [--block ID] [--author user|agent] [--json] [-q]
   scratchpad note get <NOTE_ID> [-s SESSION] [--json]
-  scratchpad note add <BODY> [-s SESSION] [--block __canvas__] [--quote TEXT] [--author agent|user] [--json] [-q]
+  scratchpad note add <BODY> [-s SESSION] [--block __canvas__] [--quote TEXT] [--rect X,Y,W,H] [--excerpt TEXT] [--page ID] [--author agent|user] [--json] [-q]
   scratchpad note edit <NOTE_ID> <BODY> [-s SESSION] [--reply <REPLY_ID>] [--json]
   scratchpad note reply <NOTE_ID> <BODY> [-s SESSION] [--resolve] [--author agent|user] [--json]
   scratchpad note resolve <NOTE_ID> [-s SESSION] [--reply TEXT]
@@ -972,11 +974,57 @@ try {
         const body = args.join(" ").trim() || strFlag(parsed, "body");
         if (!body) fail("Missing note body.");
         const quote = strFlag(parsed, "quote");
+        const rectStr = strFlag(parsed, "rect");
+        const excerpt = strFlag(parsed, "excerpt");
+        const pageId = strFlag(parsed, "page");
+        if (rectStr && quote) {
+          fail("Cannot combine --rect and --quote.", "Use either --rect or --quote.");
+        }
+        if (!rectStr && (excerpt || pageId)) {
+          fail("--excerpt and --page require --rect.");
+        }
+        let anchor: AnnotationAnchor | undefined;
+        if (rectStr) {
+          const parts = rectStr.split(",").map((s) => Number(s.trim()));
+          if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) {
+            fail(
+              `Invalid --rect "${rectStr}".`,
+              "Pass 4 comma-separated percentages (0–100): --rect x,y,width,height",
+            );
+          }
+          const checked = AnnotationAnchorSchema.safeParse({
+            kind: "rect",
+            x: parts[0],
+            y: parts[1],
+            width: parts[2],
+            height: parts[3],
+            ...(excerpt ? { excerpt } : {}),
+            ...(pageId ? { pageId } : {}),
+          });
+          if (!checked.success) {
+            fail(
+              `Invalid --rect anchor: ${checked.error.issues.map((i) => i.message).join("; ")}`,
+              "Use percentages within 0–100 where width > 0, height > 0, x + width <= 100, y + height <= 100.",
+            );
+          }
+          anchor = checked.data;
+        } else if (quote) {
+          const checked = AnnotationAnchorSchema.safeParse({
+            kind: "quote",
+            quote,
+          });
+          if (!checked.success) {
+            fail(
+              `Invalid --quote anchor: ${checked.error.issues.map((i) => i.message).join("; ")}`,
+            );
+          }
+          anchor = checked.data;
+        }
         const author = (strFlag(parsed, "author") ?? "agent") as "user" | "agent";
         const updated = ctx.store.addAnnotation(sessionId, {
           blockId: strFlag(parsed, "block") ?? "__canvas__",
           body,
-          anchor: quote ? { kind: "quote", quote } : undefined,
+          anchor,
           author,
         });
         const added = updated.annotations[updated.annotations.length - 1];

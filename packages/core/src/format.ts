@@ -25,6 +25,16 @@ export function formatAnchorLabel(anchor?: AnnotationAnchor): string | null {
         : `Lines ${anchor.start}–${anchor.end}`;
     case "point":
       return `Pin (${Math.round(anchor.x)}%, ${Math.round(anchor.y)}%)`;
+    case "rect": {
+      const coords = `Area (${Math.round(anchor.x)}%, ${Math.round(anchor.y)}%, ${Math.round(anchor.width)}×${Math.round(anchor.height)}%)`;
+      if (anchor.excerpt) {
+        const trimmed = anchor.excerpt.replace(/\s+/g, " ").trim();
+        const clipped =
+          trimmed.length > 96 ? `${trimmed.slice(0, 96)}…` : trimmed;
+        return `${coords}: “${clipped}”`;
+      }
+      return coords;
+    }
   }
 }
 
