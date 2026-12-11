@@ -19,9 +19,9 @@ Design the CLI and HTTP/MCP API as if they were built for human engineers before
 ## Package Boundaries
 
 - **`packages/core` (`@arthurnw/scratchpad-core`)**: Zod schemas, SQLite `ScratchpadStore` (with revision history), diff/chat formatters, and `ScratchpadPrefsStore`. Keep `schema.ts` and `format.ts` 100% browser-safe (no `node:*` imports).
-- **`packages/ui` (`@arthurnw/scratchpad-ui`)**: Pure React UI driven exclusively by `ScratchpadAdapter`. Never import host-specific SDKs (such as `@get-bb/plugin-sdk`).
+- **`packages/ui` (`@arthurnw/scratchpad-ui`)**: Pure React UI driven exclusively by `ScratchpadAdapter`. Never import host-specific SDKs.
 - **`packages/cli` (`@arthurnw/scratchpad-cli`)**: Local Hono HTTP + SSE server, stdio MCP server, standalone Vite SPA, and the `scratchpad` CLI.
-- **Per-machine preferences** live at `~/.config/scratchpad/prefs.json` and are read/written directly through the adapter (shared across standalone CLI/web and any host adapter such as BB).
+- **Per-machine preferences** live at `~/.config/scratchpad/prefs.json` and are read/written directly through the adapter (shared across standalone CLI/web and any host adapter).
 
 ## Verification
 

@@ -750,7 +750,7 @@ export class ScratchpadStore {
 
   private save(doc: ScratchpadDocument): ScratchpadDocument {
     const validated = ScratchpadDocumentSchema.parse(doc);
-    // Strip explicit undefined properties so BB's strict JSON RPC validator never rejects the return value
+    // Strip explicit undefined properties so strict JSON-RPC validators never reject the return value
     const json = JSON.stringify(validated);
     this.db
       .prepare(
