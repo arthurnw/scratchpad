@@ -141,7 +141,7 @@ export async function runMcpServer(opts?: {
 
   server.tool(
     "scratchpad_set",
-    "Create or replace the Scratchpad document with an optional HTML/CSS layout (<block id='...' /> slots), optional sub-tab pages, and strongly-typed interactive blocks.",
+    "Create or replace the Scratchpad document with an optional HTML/CSS layout (<block id='...' /> slots), optional sub-tab pages, and strongly-typed interactive blocks (use `choices` for open decisions/questions with options, `decision` for weighted scoring matrices, `checklist`/`board`/`timeline` for tasks).",
     {
       sessionId: z.string().min(1).optional(),
       title: z.string().min(1).max(200).optional(),
@@ -171,7 +171,7 @@ export async function runMcpServer(opts?: {
 
   server.tool(
     "scratchpad_upsert_block",
-    "Add or update a single block by id without rewriting sibling blocks or layout. Optionally assign it to a sub-tab via pageId/pageTitle.",
+    "Add or update a single block by id without rewriting sibling blocks or layout. Optionally assign it to a sub-tab via pageId/pageTitle. Use `choices` for interactive decisions/questions with options (never `checklist` or `markdown`).",
     {
       sessionId: z.string().min(1).optional(),
       block: ScratchpadBlockSchema,

@@ -145,7 +145,7 @@ Usage:
 
 Core commands:
   session   ls | show | meta | mode | grant | revoke | request | requests | approve | deny | clear | rm
-  block     ls | get | set | rm              Inspect or mutate individual blocks
+  block     ls | get | set | pick | rm       Inspect or mutate individual blocks
   task      ls | get | add | update | done | rm | reorder   Manage canonical tasks
   note      ls | get | add | edit | reply | resolve | reopen | rm  Manage comment threads
   layout    get | set                        Read or replace HTML/CSS layout
@@ -733,6 +733,7 @@ try {
   scratchpad block ls [-s SESSION] [--json] [-q]
   scratchpad block get <BLOCK_ID> [-s SESSION] [--json]
   scratchpad block set <BLOCK_ID> [-s SESSION] (--data '<json>' | --file <path|->)
+  scratchpad block pick <BLOCK_ID> <QUESTION_ID> [--option ID]... [--other TEXT] [--clear] [-s SESSION] [--json]
   scratchpad block rm <BLOCK_ID> [-s SESSION]`);
         break;
       }
@@ -772,6 +773,56 @@ try {
         });
         if (asJson) printJson(block);
         else console.log(`Upserted ${block.type} block "${block.id}" (rev ${updated.revision}).`);
+        break;
+      }
+      if (sub === "pick") {
+        const blockId = args[0];
+        const questionId = args[1];
+        if (!blockId || !questionId) {
+          fail(
+            "Missing <BLOCK_ID> or <QUESTION_ID>.",
+            "Usage: scratchpad block pick <BLOCK_ID> <QUESTION_ID> [--option ID]... [--other TEXT] [--clear]",
+          );
+        }
+        const clear = boolFlag(parsed, "clear");
+        const rawOptions = (parsed.multiFlags.get("option") ?? [])
+          .flatMap((v) => v.split(","))
+          .map((v) => v.trim())
+          .filter(Boolean);
+        const other = strFlag(parsed, "other");
+        if (!clear && rawOptions.length === 0 && other === undefined) {
+          fail(
+            "Provide at least one of --option <ID>, --other <TEXT>, or --clear.",
+            "Usage: scratchpad block pick <BLOCK_ID> <QUESTION_ID> --option <ID>",
+          );
+        }
+        const updated = ctx.store.updateChoice(sessionId, blockId, questionId, {
+          ...(clear
+            ? { selectedIds: [], otherText: null }
+            : {
+                ...(rawOptions.length > 0 ? { selectedIds: rawOptions } : {}),
+                ...(other !== undefined ? { otherText: other } : {}),
+              }),
+        });
+        const updatedBlock = updated.blocks.find((b) => b.id === blockId);
+        const updatedQuestion =
+          updatedBlock?.type === "choices"
+            ? updatedBlock.questions.find((q) => q.id === questionId)
+            : undefined;
+        if (asJson) printJson(updatedQuestion ?? updatedBlock);
+        else {
+          const picked = [
+            ...(updatedQuestion?.selectedIds ?? []),
+            ...(updatedQuestion?.otherText
+              ? [`other:${updatedQuestion.otherText}`]
+              : []),
+          ];
+          console.log(
+            picked.length > 0
+              ? `Updated "${blockId}/${questionId}" → ${picked.join(", ")} (rev ${updated.revision}).`
+              : `Cleared "${blockId}/${questionId}" (rev ${updated.revision}).`,
+          );
+        }
         break;
       }
       if (sub === "rm") {

@@ -847,6 +847,26 @@ export function createHttpApp(
     return c.json(doc);
   });
 
+  app.post("/api/doc/:id/choice", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        blockId: z.string().min(1),
+        questionId: z.string().min(1),
+        selectedIds: z.array(z.string().min(1)).optional(),
+        otherText: z.string().nullable().optional(),
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.updateChoice(id, body.blockId, body.questionId, {
+      ...(body.selectedIds !== undefined
+        ? { selectedIds: body.selectedIds }
+        : {}),
+      ...(body.otherText !== undefined ? { otherText: body.otherText } : {}),
+    });
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
   app.post("/api/doc/:id/inputs", async (c) => {
     const id = c.req.param("id");
     const body = z

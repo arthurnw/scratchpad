@@ -755,4 +755,119 @@ describe("Scratchpad MCP Server (stdio)", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("supports choices blocks via HTTP POST /api/doc/:id/choice and CLI `block pick`", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sp-choices-"));
+    const env = {
+      XDG_DATA_HOME: path.join(tmp, "data"),
+      XDG_CONFIG_HOME: path.join(tmp, "config"),
+      SCRATCHPAD_SESSION: "choices-test",
+      SCRATCHPAD_CALLER: "test:owner",
+    };
+    const ctx = createStandaloneContext({
+      dataDir: path.join(tmp, "data", "scratchpad"),
+      workspaceRoot: tmp,
+    });
+    try {
+      const choicesBlock = {
+        id: "open-decisions",
+        type: "choices",
+        title: "Needs you",
+        questions: [
+          {
+            id: "merge-rely",
+            question: "Merge #8301 then #8299 now?",
+            options: [
+              { id: "yes", label: "Yes, merge now", recommended: true },
+              { id: "wait", label: "Wait for stack" },
+            ],
+          },
+          {
+            id: "targets",
+            question: "Which views to redeploy?",
+            multiSelect: true,
+            options: [
+              { id: "ecom", label: "ecom_ai" },
+              { id: "reg", label: "registries_ai" },
+            ],
+          },
+        ],
+      };
+
+      // Upsert via CLI
+      runCli(
+        ["block", "set", "open-decisions", "--file", "-"],
+        env,
+        JSON.stringify(choicesBlock),
+      );
+
+      // Pick via CLI (single-select)
+      const pickedCli = JSON.parse(
+        runCli(
+          ["block", "pick", "open-decisions", "merge-rely", "--option", "yes", "--json"],
+          env,
+        ),
+      );
+      assert.deepEqual(pickedCli.selectedIds, ["yes"]);
+
+      // Pick via CLI (multi-select + other)
+      const pickedMultiCli = JSON.parse(
+        runCli(
+          [
+            "block",
+            "pick",
+            "open-decisions",
+            "targets",
+            "--option",
+            "ecom",
+            "--option",
+            "reg",
+            "--other",
+            "registries",
+            "--json",
+          ],
+          env,
+        ),
+      );
+      assert.deepEqual(pickedMultiCli.selectedIds, ["ecom", "reg"]);
+      assert.equal(pickedMultiCli.otherText, "registries");
+
+      // Pick via HTTP API
+      const app = createHttpApp(ctx);
+      const httpRes = await app.request("/api/doc/choices-test/choice", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Scratchpad-Caller": "test:owner",
+        },
+        body: JSON.stringify({
+          blockId: "open-decisions",
+          questionId: "merge-rely",
+          selectedIds: ["wait"],
+        }),
+      });
+      assert.equal(httpRes.status, 200);
+      const updatedDoc = (await httpRes.json()) as {
+        blocks: Array<{ type: string; questions?: Array<{ id: string; selectedIds: string[] }> }>;
+      };
+      const block = updatedDoc.blocks.find((b) => b.type === "choices");
+      assert.deepEqual(
+        block?.questions?.find((q) => q.id === "merge-rely")?.selectedIds,
+        ["wait"],
+      );
+
+      // Clear via CLI
+      const cleared = JSON.parse(
+        runCli(
+          ["block", "pick", "open-decisions", "merge-rely", "--clear", "--json"],
+          env,
+        ),
+      );
+      assert.deepEqual(cleared.selectedIds, []);
+      assert.equal(cleared.otherText, undefined);
+    } finally {
+      ctx.db.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

@@ -153,6 +153,18 @@ function collectDocumentSearchText(doc: ScratchpadDocument): string {
           if (opt.summary) parts.push(opt.summary);
         }
         break;
+      case "choices":
+        for (const q of b.questions) {
+          parts.push(q.question);
+          if (q.detail) parts.push(q.detail);
+          if (q.tag) parts.push(q.tag);
+          if (q.otherText) parts.push(q.otherText);
+          for (const opt of q.options) {
+            parts.push(opt.label);
+            if (opt.description) parts.push(opt.description);
+          }
+        }
+        break;
       case "acceptance":
         for (const it of b.items) {
           parts.push(it.criterion);
@@ -1475,6 +1487,127 @@ export class ScratchpadStore {
     });
   }
 
+  updateChoice(
+    threadId: string,
+    blockId: string,
+    questionId: string,
+    patch: {
+      selectedIds?: string[];
+      otherText?: string | null;
+    },
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    let foundBlock = false;
+    let foundQuestion = false;
+    let summary = "";
+
+    const blocks = existing.blocks.map((block) => {
+      if (block.id !== blockId || block.type !== "choices") return block;
+      foundBlock = true;
+
+      const questions = block.questions.map((q) => {
+        if (q.id !== questionId) return q;
+        foundQuestion = true;
+
+        const validOptionIds = new Set(q.options.map((o) => o.id));
+        let nextSelectedIds = q.selectedIds ?? [];
+        if (patch.selectedIds !== undefined) {
+          const deduped: string[] = [];
+          for (const id of patch.selectedIds) {
+            if (!validOptionIds.has(id)) {
+              throw new Error(
+                `Option "${id}" not found in choice question "${questionId}"`,
+              );
+            }
+            if (!deduped.includes(id)) deduped.push(id);
+          }
+          nextSelectedIds = q.multiSelect ? deduped : deduped.slice(0, 1);
+        }
+
+        let nextOtherText = q.otherText;
+        if (patch.otherText !== undefined) {
+          const trimmed =
+            patch.otherText === null ? "" : patch.otherText.trim();
+          nextOtherText = trimmed.length > 0 ? trimmed : undefined;
+        }
+
+        // In single-select mode, picking a predefined option clears otherText
+        // and entering otherText clears selectedIds.
+        if (!q.multiSelect) {
+          if (
+            patch.selectedIds !== undefined &&
+            nextSelectedIds.length > 0 &&
+            patch.otherText === undefined
+          ) {
+            nextOtherText = undefined;
+          } else if (
+            patch.otherText !== undefined &&
+            nextOtherText &&
+            patch.selectedIds === undefined
+          ) {
+            nextSelectedIds = [];
+          }
+        }
+
+        const labelById = new Map(q.options.map((o) => [o.id, o.label]));
+        const pickedLabels = nextSelectedIds.map(
+          (id) => `"${labelById.get(id) ?? id}"`,
+        );
+        if (nextOtherText) {
+          pickedLabels.push(`Other: "${nextOtherText}"`);
+        }
+
+        if (pickedLabels.length > 0) {
+          summary = `Picked ${pickedLabels.join(", ")} for "${q.question}"`;
+        } else {
+          summary = `Cleared selection for "${q.question}"`;
+        }
+
+        const nextQuestion = {
+          ...q,
+          selectedIds: nextSelectedIds,
+        };
+        if (nextOtherText !== undefined) {
+          nextQuestion.otherText = nextOtherText;
+        } else {
+          delete nextQuestion.otherText;
+        }
+        return nextQuestion;
+      });
+
+      return { ...block, questions };
+    });
+
+    if (!foundBlock) {
+      throw new Error(`Choices block "${blockId}" not found`);
+    }
+    if (!foundQuestion) {
+      throw new Error(
+        `Choice question "${questionId}" not found in block "${blockId}"`,
+      );
+    }
+
+    const pendingEdits = this.pushEdit(
+      existing,
+      {
+        target: `choices (${blockId})`,
+        summary,
+      },
+      `choice:${blockId}:${questionId}`,
+    );
+
+    return this.save({
+      ...existing,
+      blocks,
+      pendingEdits,
+      revision: existing.revision + 1,
+      updatedAt: new Date().toISOString(),
+      userMutatedSinceAgentRead: true,
+    });
+  }
+
   updateInputs(
     threadId: string,
     blockId: string,
@@ -2305,7 +2438,7 @@ export class ScratchpadStore {
           `# Scratchpad: persistent side-panel workspace`,
           `Use Scratchpad when an artifact outgrows a chat message OR needs to stay visible and evolve across turns — interactive UI mockups (\`html\`, \`fullBleed: true\` on its own sub-tab), architecture diagrams, running task lists/boards, living specs or decision matrices, multi-file code tours, large comparisons, or anything the user will annotate, edit in place, or export.`,
           `- **Boundary with inline chat UI**: prefer normal chat replies or inline UI cards for quick, point-in-time answers that fit comfortably in chat (test runs, build logs, single charts, quick one-off decisions). Use Scratchpad once something is too wide/complex for chat, replaces a sidebar browser preview, or will be iterated on over multiple turns. Never duplicate the same artifact in both.`,
-          `- **Show, don't write walls of text**: fit the typed block to the data — KPIs/counts: \`metrics\`; flows/systems: \`diagram\` (Mermaid); tasks/plans: canonical \`tasks[]\` projected into \`checklist\`/\`board\`/\`timeline\`; tradeoffs: \`decision\` or \`variants\`; structured comparisons: \`table\`; trends: \`chart\`; verification: \`acceptance\`; multi-file review: \`code_tour\`; before/after shots: \`compare\`; interactive mockups: \`html\`. Keep \`markdown\` blocks short (1–4 lines or tight callouts); break long prose into visual blocks or a multi-column \`layout\` grid. Give a 1–2 sentence verdict in chat without restating the canvas.`,
+          `- **Show, don't write walls of text**: fit the typed block to the data — KPIs/counts: \`metrics\`; flows/systems: \`diagram\` (Mermaid); work items/plans: canonical \`tasks[]\` projected into \`checklist\`/\`board\`/\`timeline\`; open decisions or clear choices with options (yes/no, A/B/C, "Needs you" lists): \`choices\` (interactive single/multi-select cards + optional custom "Other" text — **never** put decisions with options into \`checklist\`, \`markdown\`, or \`table\`); weighted multi-criteria tradeoff matrices (sliders + numeric scores): \`decision\`; visual/content design options: \`variants\`; structured comparisons: \`table\`; trends: \`chart\`; verification: \`acceptance\`; multi-file review: \`code_tour\`; before/after shots: \`compare\`; interactive mockups: \`html\`. Keep \`markdown\` blocks short (1–4 lines or tight callouts); break long prose into visual blocks or a multi-column \`layout\` grid. Give a 1–2 sentence verdict in chat without restating the canvas.`,
           `- **Update incrementally**: use \`scratchpad_upsert_block\` and \`scratchpad_task_update\` in place instead of rewriting the whole canvas.`,
           `- **Annotations**: when the user leaves comments or questions on Scratchpad, reply in-thread with \`scratchpad_reply\` (set \`resolve: true\` once addressed) or \`scratchpad_resolve_annotation\`, rather than answering only in chat.`,
           `- **Sub-tabs**: ${splitRule}`,

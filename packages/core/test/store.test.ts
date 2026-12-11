@@ -585,4 +585,122 @@ describe("ScratchpadStore", () => {
     assert.equal(withPage.pages?.[1].title, "UI Mockup");
     assert.deepEqual(withPage.pages?.[1].blockIds, ["mockup_1"]);
   });
+
+  it("supports interactive choices blocks (single-select, multi-select, otherText, summaries, and chat export)", () => {
+    const store = createStore();
+    store.setDoc("thr_choices", {
+      title: "Open decisions",
+      blocks: [
+        {
+          id: "needs-you",
+          type: "choices",
+          title: "Needs you",
+          questions: [
+            {
+              id: "health-pii",
+              question: "May Health caller names live in standard Mart?",
+              detail: "Open Devin thread on #8284.",
+              tag: "DATA-1031",
+              allowOther: true,
+              selectedIds: [],
+              options: [
+                {
+                  id: "accept",
+                  label: "Accept & resolve Devin thread",
+                  recommended: true,
+                },
+                {
+                  id: "drop",
+                  label: "Drop name columns",
+                  description: "Check readers first.",
+                },
+                { id: "ask-umair", label: "Ask Umair" },
+              ],
+            },
+            {
+              id: "notify",
+              question: "Which channels should get notified?",
+              multiSelect: true,
+              allowOther: true,
+              selectedIds: [],
+              options: [
+                { id: "slack", label: "Slack" },
+                { id: "email", label: "Email" },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    // Initial summary shows 0/2 answered
+    const beforeSummary = summarizeDocumentForAgent(store.get("thr_choices")!);
+    assert.ok(beforeSummary.includes("0/2 answered"));
+    assert.ok(beforeSummary.includes("[open] (health-pii)"));
+
+    // Single-select pick
+    const picked1 = store.updateChoice("thr_choices", "needs-you", "health-pii", {
+      selectedIds: ["accept"],
+    });
+    const b1 = picked1.blocks[0];
+    assert.equal(b1.type, "choices");
+    if (b1.type === "choices") {
+      assert.deepEqual(b1.questions[0].selectedIds, ["accept"]);
+      assert.equal(b1.questions[0].otherText, undefined);
+    }
+
+    // Switching single-select to otherText clears selectedIds
+    const pickedOther = store.updateChoice(
+      "thr_choices",
+      "needs-you",
+      "health-pii",
+      { otherText: "Wait for legal review" },
+    );
+    const b2 = pickedOther.blocks[0];
+    if (b2.type === "choices") {
+      assert.deepEqual(b2.questions[0].selectedIds, []);
+      assert.equal(b2.questions[0].otherText, "Wait for legal review");
+    }
+
+    // Multi-select supports multiple options + otherText simultaneously
+    const pickedMulti = store.updateChoice(
+      "thr_choices",
+      "needs-you",
+      "notify",
+      { selectedIds: ["slack", "email"], otherText: "PagerDuty" },
+    );
+    const b3 = pickedMulti.blocks[0];
+    if (b3.type === "choices") {
+      assert.deepEqual(b3.questions[1].selectedIds, ["slack", "email"]);
+      assert.equal(b3.questions[1].otherText, "PagerDuty");
+    }
+
+    // Pending edits coalesce per question (2 questions → 2 pending edits)
+    assert.equal(pickedMulti.pendingEdits.length, 2);
+
+    // Agent summary reflects both answered questions cleanly
+    const afterSummary = summarizeDocumentForAgent(pickedMulti);
+    assert.ok(afterSummary.includes("2/2 answered"));
+    assert.ok(afterSummary.includes("Other: Wait for legal review"));
+    assert.ok(afterSummary.includes("Slack, Email, Other: PagerDuty"));
+
+    // Chat formatting includes choices both with pendingEdits and after clearing pendingEdits
+    const chatWithEdits = formatAnnotationsForChat(pickedMulti, true);
+    assert.ok(chatWithEdits.includes("Wait for legal review"));
+    const cleared = store.clearPendingEdits("thr_choices")!;
+    const chatAfterClear = formatAnnotationsForChat(cleared, true);
+    assert.ok(chatAfterClear.includes("Picked: Other: Wait for legal review"));
+    assert.ok(chatAfterClear.includes("Picked: Slack, Email, Other: PagerDuty"));
+
+    // Rejects unknown option IDs
+    assert.throws(() =>
+      store.updateChoice("thr_choices", "needs-you", "health-pii", {
+        selectedIds: ["nonexistent"],
+      }),
+    );
+
+    // Ambient hint guides agents to use `choices` for open decisions
+    const hint = store.getAmbientHint("thr_choices", { proactive: true });
+    assert.ok(hint && hint.includes("`choices`"));
+  });
 });

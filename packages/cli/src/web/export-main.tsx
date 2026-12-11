@@ -217,6 +217,48 @@ function createInMemoryTransport(
       });
       return touch();
     },
+    updateChoice: async (_id, blockId, questionId, patch) => {
+      doc.blocks = doc.blocks.map((b) => {
+        if (b.id !== blockId || b.type !== "choices") return b;
+        return {
+          ...b,
+          questions: b.questions.map((q) => {
+            if (q.id !== questionId) return q;
+            let nextSelectedIds =
+              patch.selectedIds !== undefined ? patch.selectedIds : q.selectedIds;
+            let nextOtherText =
+              patch.otherText !== undefined
+                ? patch.otherText?.trim() || undefined
+                : q.otherText;
+            if (!q.multiSelect) {
+              if (
+                patch.selectedIds !== undefined &&
+                nextSelectedIds.length > 0 &&
+                patch.otherText === undefined
+              ) {
+                nextOtherText = undefined;
+              } else if (
+                patch.otherText !== undefined &&
+                nextOtherText &&
+                patch.selectedIds === undefined
+              ) {
+                nextSelectedIds = [];
+              }
+            }
+            return {
+              ...q,
+              selectedIds: q.multiSelect
+                ? nextSelectedIds
+                : nextSelectedIds.slice(0, 1),
+              ...(nextOtherText !== undefined
+                ? { otherText: nextOtherText }
+                : { otherText: undefined }),
+            };
+          }),
+        };
+      });
+      return touch();
+    },
     updateInputs: async (_id, blockId, values) => {
       doc.blocks = doc.blocks.map((b) =>
         b.id === blockId && b.type === "inputs"

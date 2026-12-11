@@ -405,12 +405,42 @@ export const VariantsBlockSchema = z.object({
   selectedId: z.string().nullable().optional(),
 });
 
+export const ChoiceOptionSchema = z.object({
+  id: z.string().min(1).max(120),
+  label: z.string().min(1).max(200),
+  description: z.string().max(1000).optional(),
+  recommended: z.boolean().optional(),
+  tone: ToneSchema.optional(),
+});
+export type ChoiceOption = z.infer<typeof ChoiceOptionSchema>;
+
+export const ChoiceQuestionSchema = z.object({
+  id: z.string().min(1).max(120),
+  question: z.string().min(1).max(400),
+  detail: z.string().max(2000).optional(),
+  tag: z.string().max(40).optional(),
+  multiSelect: z.boolean().optional(),
+  allowOther: z.boolean().default(true),
+  options: z.array(ChoiceOptionSchema).min(2).max(12),
+  selectedIds: z.array(z.string().min(1).max(120)).max(12).default([]),
+  otherText: z.string().max(2000).optional(),
+});
+export type ChoiceQuestion = z.infer<typeof ChoiceQuestionSchema>;
+
+export const ChoicesBlockSchema = z.object({
+  ...BaseBlockFields,
+  type: z.literal("choices"),
+  questions: z.array(ChoiceQuestionSchema).min(1).max(30),
+});
+export type ChoicesBlock = z.infer<typeof ChoicesBlockSchema>;
+
 export const ScratchpadBlockSchema = z.discriminatedUnion("type", [
   MarkdownBlockSchema,
   ChecklistBlockSchema,
   MetricsBlockSchema,
   TableBlockSchema,
   DecisionBlockSchema,
+  ChoicesBlockSchema,
   CodeBlockSchema,
   DiffBlockSchema,
   ChartBlockSchema,

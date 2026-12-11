@@ -1,4 +1,7 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes } from "react";
+import type {
+  ButtonHTMLAttributes,
+  ComponentProps,
+} from "react";
 import { useScratchpadAdapter } from "./adapter.tsx";
 
 export interface SpButtonProps
@@ -43,7 +46,7 @@ export function Button({
 export function Input({
   className = "",
   ...rest
-}: InputHTMLAttributes<HTMLInputElement>) {
+}: ComponentProps<"input">) {
   return (
     <input
       {...rest}

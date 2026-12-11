@@ -66,6 +66,7 @@ import { AcceptanceBlock } from "./blocks/AcceptanceBlock";
 import { BoardBlock } from "./blocks/BoardBlock";
 import { ChartBlock } from "./blocks/ChartBlock";
 import { ChecklistBlock } from "./blocks/ChecklistBlock";
+import { ChoicesBlock } from "./blocks/ChoicesBlock";
 import { CodeBlock } from "./blocks/CodeBlock";
 import { CodeTourBlock } from "./blocks/CodeTourBlock";
 import { CompareBlock } from "./blocks/CompareBlock";
@@ -770,6 +771,28 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
     }
   }
 
+  async function handleUpdateChoice(
+    blockId: string,
+    questionId: string,
+    patch: {
+      selectedIds?: string[];
+      otherText?: string | null;
+    },
+  ) {
+    try {
+      const next = await transport.updateChoice(
+        threadId,
+        blockId,
+        questionId,
+        patch,
+      );
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not update choice", error);
+    }
+  }
+
   async function handleUpdateInputs(
     blockId: string,
     values: Record<string, InputValue>,
@@ -1408,6 +1431,8 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             void handleUpdateTableCell(block.id, rowIndex, colKey, value),
           onEditTableRows: (action) => void handleEditTableRows(block.id, action),
           onUpdateDecision: (patch) => void handleUpdateDecision(block.id, patch),
+          onUpdateChoice: (questionId, patch) =>
+            void handleUpdateChoice(block.id, questionId, patch),
           onUpdateInputs: (values) => void handleUpdateInputs(block.id, values),
           onMoveBoardCard: (cardId, targetColumnId, targetIndex) =>
             void handleMoveBoardCard(
@@ -2841,6 +2866,10 @@ function renderBlockBody(
       weights?: Record<string, number>;
       selectedOptionId?: string | null;
     }) => void;
+    onUpdateChoice: (
+      questionId: string,
+      patch: { selectedIds?: string[]; otherText?: string | null },
+    ) => void;
     onUpdateInputs: (values: Record<string, InputValue>) => void;
     onMoveBoardCard: (
       cardId: string,
@@ -2897,6 +2926,14 @@ function renderBlockBody(
         <DecisionBlock
           block={block}
           onUpdate={handlers.onUpdateDecision}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "choices":
+      return (
+        <ChoicesBlock
+          block={block}
+          onUpdateChoice={handlers.onUpdateChoice}
           onAnnotate={handlers.onAnnotate}
         />
       );

@@ -72,6 +72,15 @@ export interface ScratchpadTransport {
       selectedOptionId?: string | null;
     },
   ): Promise<ScratchpadDocument>;
+  updateChoice(
+    sessionId: string,
+    blockId: string,
+    questionId: string,
+    patch: {
+      selectedIds?: string[];
+      otherText?: string | null;
+    },
+  ): Promise<ScratchpadDocument>;
   updateInputs(
     sessionId: string,
     blockId: string,

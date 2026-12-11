@@ -66,6 +66,11 @@ function createHttpTransport(): ScratchpadTransport {
         method: "POST",
         body: JSON.stringify({ blockId, ...patch }),
       }),
+    updateChoice: (id, blockId, questionId, patch) =>
+      apiJson(`/api/doc/${encodeURIComponent(id)}/choice`, {
+        method: "POST",
+        body: JSON.stringify({ blockId, questionId, ...patch }),
+      }),
     updateInputs: (id, blockId, values) =>
       apiJson(`/api/doc/${encodeURIComponent(id)}/inputs`, {
         method: "POST",

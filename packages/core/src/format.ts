@@ -158,6 +158,22 @@ export function formatAnnotationsForChat(
         );
       }
     } else if (
+      block.type === "choices" &&
+      !editedTargets.has(`choices (${block.id})`)
+    ) {
+      for (const q of block.questions) {
+        const labelById = new Map(q.options.map((o) => [o.id, o.label]));
+        const picks = q.selectedIds.map((id) => labelById.get(id) ?? id);
+        if (q.otherText?.trim()) {
+          picks.push(`Other: ${q.otherText.trim()}`);
+        }
+        if (picks.length > 0) {
+          lines.push(
+            `- [${blockLabel(block, block.id)} — ${q.question}] Picked: ${picks.join(", ")}`,
+          );
+        }
+      }
+    } else if (
       block.type === "checklist" &&
       notes.length === 0 &&
       edits.length === 0
@@ -231,6 +247,23 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
         .map((c) => `${c.label}=${c.weight}`)
         .join(", ");
       out.push(`- **${label}**: selected=${picked}; weights: ${weights}`);
+    } else if (block.type === "choices") {
+      const answeredCount = block.questions.filter(
+        (q) => q.selectedIds.length > 0 || Boolean(q.otherText?.trim()),
+      ).length;
+      out.push(
+        `- **${label}**: ${answeredCount}/${block.questions.length} answered`,
+      );
+      for (const q of block.questions) {
+        const labelById = new Map(q.options.map((o) => [o.id, o.label]));
+        const picks = q.selectedIds.map((id) => labelById.get(id) ?? id);
+        if (q.otherText?.trim()) {
+          picks.push(`Other: ${q.otherText.trim()}`);
+        }
+        const statusStr =
+          picks.length > 0 ? `picked: ${picks.join(", ")}` : "open";
+        out.push(`  - [${statusStr}] (${q.id}) ${q.question}`);
+      }
     } else if (block.type === "inputs") {
       const vals = block.fields
         .map((f) => {
