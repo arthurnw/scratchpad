@@ -1,7 +1,8 @@
 import type { ScratchpadExportSnapshot } from "@arthurnw/scratchpad-core/export";
-import type {
-  ScratchpadDocument,
-  ScratchpadPrefs,
+import {
+  applyChoicePatch,
+  type ScratchpadDocument,
+  type ScratchpadPrefs,
 } from "@arthurnw/scratchpad-core/schema";
 import {
   ScratchpadAdapterProvider,
@@ -222,39 +223,9 @@ function createInMemoryTransport(
         if (b.id !== blockId || b.type !== "choices") return b;
         return {
           ...b,
-          questions: b.questions.map((q) => {
-            if (q.id !== questionId) return q;
-            let nextSelectedIds =
-              patch.selectedIds !== undefined ? patch.selectedIds : q.selectedIds;
-            let nextOtherText =
-              patch.otherText !== undefined
-                ? patch.otherText?.trim() || undefined
-                : q.otherText;
-            if (!q.multiSelect) {
-              if (
-                patch.selectedIds !== undefined &&
-                nextSelectedIds.length > 0 &&
-                patch.otherText === undefined
-              ) {
-                nextOtherText = undefined;
-              } else if (
-                patch.otherText !== undefined &&
-                nextOtherText &&
-                patch.selectedIds === undefined
-              ) {
-                nextSelectedIds = [];
-              }
-            }
-            return {
-              ...q,
-              selectedIds: q.multiSelect
-                ? nextSelectedIds
-                : nextSelectedIds.slice(0, 1),
-              ...(nextOtherText !== undefined
-                ? { otherText: nextOtherText }
-                : { otherText: undefined }),
-            };
-          }),
+          questions: b.questions.map((q) =>
+            q.id === questionId ? applyChoicePatch(q, patch) : q,
+          ),
         };
       });
       return touch();

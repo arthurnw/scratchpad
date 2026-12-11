@@ -13,6 +13,7 @@ import {
   AcceptanceStatusSchema,
   AnnotationAnchorSchema,
   ChecklistStatusSchema,
+  ChoiceUpdatePatchSchema,
   IMAGE_MIME,
   InputValueSchema,
   MIGRATIONS,
@@ -849,14 +850,10 @@ export function createHttpApp(
 
   app.post("/api/doc/:id/choice", async (c) => {
     const id = c.req.param("id");
-    const body = z
-      .object({
-        blockId: z.string().min(1),
-        questionId: z.string().min(1),
-        selectedIds: z.array(z.string().min(1)).optional(),
-        otherText: z.string().nullable().optional(),
-      })
-      .parse(await c.req.json());
+    const body = ChoiceUpdatePatchSchema.extend({
+      blockId: z.string().min(1),
+      questionId: z.string().min(1),
+    }).parse(await c.req.json());
     const doc = ctx.store.updateChoice(id, body.blockId, body.questionId, {
       ...(body.selectedIds !== undefined
         ? { selectedIds: body.selectedIds }

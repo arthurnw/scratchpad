@@ -4,6 +4,7 @@ import type {
   AnnotationAnchor,
   ChoiceOption,
   ChoiceQuestion,
+  ChoiceUpdatePatch,
   ScratchpadBlock,
   Tone,
 } from "@arthurnw/scratchpad-core/schema";
@@ -18,10 +19,7 @@ type ChoicesBlockData = Extract<ScratchpadBlock, { type: "choices" }>;
 
 interface ChoicesBlockProps {
   block: ChoicesBlockData;
-  onUpdateChoice: (
-    questionId: string,
-    patch: { selectedIds?: string[]; otherText?: string | null },
-  ) => void;
+  onUpdateChoice: (questionId: string, patch: ChoiceUpdatePatch) => void;
   onAnnotate: (anchor: AnnotationAnchor) => void;
 }
 
@@ -91,10 +89,7 @@ function ChoiceQuestionCard({
   blockId: string;
   question: ChoiceQuestion;
   showStatusPill: boolean;
-  onUpdate: (patch: {
-    selectedIds?: string[];
-    otherText?: string | null;
-  }) => void;
+  onUpdate: (patch: ChoiceUpdatePatch) => void;
   onAnnotate: (anchor: AnnotationAnchor) => void;
 }) {
   const annotationUi = useAnnotationUi();

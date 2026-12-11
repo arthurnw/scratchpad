@@ -8,6 +8,7 @@ import type {
   AcceptanceStatus,
   AnnotationAnchor,
   ChecklistStatus,
+  ChoiceUpdatePatch,
   InputValue,
   ScratchpadDocument,
   ScratchpadPrefs,
@@ -76,10 +77,7 @@ export interface ScratchpadTransport {
     sessionId: string,
     blockId: string,
     questionId: string,
-    patch: {
-      selectedIds?: string[];
-      otherText?: string | null;
-    },
+    patch: ChoiceUpdatePatch,
   ): Promise<ScratchpadDocument>;
   updateInputs(
     sessionId: string,

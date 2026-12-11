@@ -22,6 +22,7 @@ import {
   type AcceptanceStatus,
   type AnnotationAnchor,
   type ChecklistStatus,
+  type ChoiceUpdatePatch,
   type InputValue,
   type PageSplitThreshold,
   type ScratchpadAnnotation,
@@ -774,10 +775,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
   async function handleUpdateChoice(
     blockId: string,
     questionId: string,
-    patch: {
-      selectedIds?: string[];
-      otherText?: string | null;
-    },
+    patch: ChoiceUpdatePatch,
   ) {
     try {
       const next = await transport.updateChoice(
@@ -2866,10 +2864,7 @@ function renderBlockBody(
       weights?: Record<string, number>;
       selectedOptionId?: string | null;
     }) => void;
-    onUpdateChoice: (
-      questionId: string,
-      patch: { selectedIds?: string[]; otherText?: string | null },
-    ) => void;
+    onUpdateChoice: (questionId: string, patch: ChoiceUpdatePatch) => void;
     onUpdateInputs: (values: Record<string, InputValue>) => void;
     onMoveBoardCard: (
       cardId: string,

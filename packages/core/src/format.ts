@@ -1,9 +1,20 @@
 import type {
   AnnotationAnchor,
+  ChoiceQuestion,
   ScratchpadBlock,
   ScratchpadDocument,
   ScratchpadPendingEdit,
 } from "./schema.ts";
+
+export function formatChoicePicks(question: ChoiceQuestion): string[] {
+  const labelById = new Map(question.options.map((o) => [o.id, o.label]));
+  const picks = question.selectedIds.map((id) => labelById.get(id) ?? id);
+  const other = question.otherText?.trim();
+  if (other) {
+    picks.push(`Other: ${other}`);
+  }
+  return picks;
+}
 
 export function formatAnchorLabel(anchor?: AnnotationAnchor): string | null {
   if (!anchor || anchor.kind === "block") return null;
@@ -162,11 +173,7 @@ export function formatAnnotationsForChat(
       !editedTargets.has(`choices (${block.id})`)
     ) {
       for (const q of block.questions) {
-        const labelById = new Map(q.options.map((o) => [o.id, o.label]));
-        const picks = q.selectedIds.map((id) => labelById.get(id) ?? id);
-        if (q.otherText?.trim()) {
-          picks.push(`Other: ${q.otherText.trim()}`);
-        }
+        const picks = formatChoicePicks(q);
         if (picks.length > 0) {
           lines.push(
             `- [${blockLabel(block, block.id)} — ${q.question}] Picked: ${picks.join(", ")}`,
@@ -249,17 +256,13 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
       out.push(`- **${label}**: selected=${picked}; weights: ${weights}`);
     } else if (block.type === "choices") {
       const answeredCount = block.questions.filter(
-        (q) => q.selectedIds.length > 0 || Boolean(q.otherText?.trim()),
+        (q) => formatChoicePicks(q).length > 0,
       ).length;
       out.push(
         `- **${label}**: ${answeredCount}/${block.questions.length} answered`,
       );
       for (const q of block.questions) {
-        const labelById = new Map(q.options.map((o) => [o.id, o.label]));
-        const picks = q.selectedIds.map((id) => labelById.get(id) ?? id);
-        if (q.otherText?.trim()) {
-          picks.push(`Other: ${q.otherText.trim()}`);
-        }
+        const picks = formatChoicePicks(q);
         const statusStr =
           picks.length > 0 ? `picked: ${picks.join(", ")}` : "open";
         out.push(`  - [${statusStr}] (${q.id}) ${q.question}`);

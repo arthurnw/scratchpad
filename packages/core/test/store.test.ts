@@ -699,6 +699,31 @@ describe("ScratchpadStore", () => {
       }),
     );
 
+    // Rejects otherText when allowOther is false
+    store.upsertBlock("thr_choices", {
+      block: {
+        id: "strict-choice",
+        type: "choices",
+        questions: [
+          {
+            id: "yn",
+            question: "Proceed?",
+            allowOther: false,
+            selectedIds: [],
+            options: [
+              { id: "yes", label: "Yes" },
+              { id: "no", label: "No" },
+            ],
+          },
+        ],
+      },
+    });
+    assert.throws(() =>
+      store.updateChoice("thr_choices", "strict-choice", "yn", {
+        otherText: "Maybe later",
+      }),
+    );
+
     // Ambient hint guides agents to use `choices` for open decisions
     const hint = store.getAmbientHint("thr_choices", { proactive: true });
     assert.ok(hint && hint.includes("`choices`"));

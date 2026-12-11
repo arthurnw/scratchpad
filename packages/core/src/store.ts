@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
+import { formatChoicePicks } from "./format.ts";
 import {
   ScratchpadDocumentSchema,
   SessionAccessModeSchema,
   SessionGrantAccessSchema,
   SessionMetadataPatchSchema,
+  applyChoicePatch,
   type AcceptanceStatus,
   type AnnotationAnchor,
   type ChecklistStatus,
+  type ChoiceUpdatePatch,
   type InputValue,
   type PageSplitThreshold,
   type ScratchpadAnnotation,
@@ -1491,10 +1494,7 @@ export class ScratchpadStore {
     threadId: string,
     blockId: string,
     questionId: string,
-    patch: {
-      selectedIds?: string[];
-      otherText?: string | null;
-    },
+    patch: ChoiceUpdatePatch,
   ): ScratchpadDocument {
     const existing = this.get(threadId);
     if (!existing) throw new Error("Scratchpad not found for thread");
@@ -1510,70 +1510,12 @@ export class ScratchpadStore {
       const questions = block.questions.map((q) => {
         if (q.id !== questionId) return q;
         foundQuestion = true;
-
-        const validOptionIds = new Set(q.options.map((o) => o.id));
-        let nextSelectedIds = q.selectedIds ?? [];
-        if (patch.selectedIds !== undefined) {
-          const deduped: string[] = [];
-          for (const id of patch.selectedIds) {
-            if (!validOptionIds.has(id)) {
-              throw new Error(
-                `Option "${id}" not found in choice question "${questionId}"`,
-              );
-            }
-            if (!deduped.includes(id)) deduped.push(id);
-          }
-          nextSelectedIds = q.multiSelect ? deduped : deduped.slice(0, 1);
-        }
-
-        let nextOtherText = q.otherText;
-        if (patch.otherText !== undefined) {
-          const trimmed =
-            patch.otherText === null ? "" : patch.otherText.trim();
-          nextOtherText = trimmed.length > 0 ? trimmed : undefined;
-        }
-
-        // In single-select mode, picking a predefined option clears otherText
-        // and entering otherText clears selectedIds.
-        if (!q.multiSelect) {
-          if (
-            patch.selectedIds !== undefined &&
-            nextSelectedIds.length > 0 &&
-            patch.otherText === undefined
-          ) {
-            nextOtherText = undefined;
-          } else if (
-            patch.otherText !== undefined &&
-            nextOtherText &&
-            patch.selectedIds === undefined
-          ) {
-            nextSelectedIds = [];
-          }
-        }
-
-        const labelById = new Map(q.options.map((o) => [o.id, o.label]));
-        const pickedLabels = nextSelectedIds.map(
-          (id) => `"${labelById.get(id) ?? id}"`,
-        );
-        if (nextOtherText) {
-          pickedLabels.push(`Other: "${nextOtherText}"`);
-        }
-
-        if (pickedLabels.length > 0) {
-          summary = `Picked ${pickedLabels.join(", ")} for "${q.question}"`;
-        } else {
-          summary = `Cleared selection for "${q.question}"`;
-        }
-
-        const nextQuestion = {
-          ...q,
-          selectedIds: nextSelectedIds,
-        };
-        if (nextOtherText !== undefined) {
-          nextQuestion.otherText = nextOtherText;
-        } else {
-          delete nextQuestion.otherText;
-        }
+        const nextQuestion = applyChoicePatch(q, patch);
+        const picks = formatChoicePicks(nextQuestion);
+        summary =
+          picks.length > 0
+            ? `Picked ${picks.map((p) => `"${p}"`).join(", ")} for "${q.question}"`
+            : `Cleared selection for "${q.question}"`;
         return nextQuestion;
       });
 

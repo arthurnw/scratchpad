@@ -434,6 +434,72 @@ export const ChoicesBlockSchema = z.object({
 });
 export type ChoicesBlock = z.infer<typeof ChoicesBlockSchema>;
 
+export const ChoiceUpdatePatchSchema = z.object({
+  selectedIds: z.array(z.string().min(1).max(120)).max(12).optional(),
+  otherText: z.string().max(2000).nullable().optional(),
+});
+export type ChoiceUpdatePatch = z.infer<typeof ChoiceUpdatePatchSchema>;
+
+export function applyChoicePatch(
+  question: ChoiceQuestion,
+  patch: ChoiceUpdatePatch,
+): ChoiceQuestion {
+  const validOptionIds = new Set(question.options.map((o) => o.id));
+  let nextSelectedIds = question.selectedIds ?? [];
+  if (patch.selectedIds !== undefined) {
+    const deduped: string[] = [];
+    for (const id of patch.selectedIds) {
+      if (!validOptionIds.has(id)) {
+        throw new Error(
+          `Option "${id}" not found in choice question "${question.id}"`,
+        );
+      }
+      if (!deduped.includes(id)) deduped.push(id);
+    }
+    nextSelectedIds = question.multiSelect ? deduped : deduped.slice(0, 1);
+  }
+
+  let nextOtherText = question.otherText;
+  if (patch.otherText !== undefined) {
+    const trimmed = patch.otherText === null ? "" : patch.otherText.trim();
+    if (trimmed.length > 0 && question.allowOther === false) {
+      throw new Error(
+        `Custom "Other" answer is disabled for choice question "${question.id}"`,
+      );
+    }
+    nextOtherText = trimmed.length > 0 ? trimmed : undefined;
+  }
+
+  // In single-select mode, picking a predefined option clears otherText
+  // and entering otherText clears selectedIds.
+  if (!question.multiSelect) {
+    if (
+      patch.selectedIds !== undefined &&
+      nextSelectedIds.length > 0 &&
+      patch.otherText === undefined
+    ) {
+      nextOtherText = undefined;
+    } else if (
+      patch.otherText !== undefined &&
+      nextOtherText &&
+      patch.selectedIds === undefined
+    ) {
+      nextSelectedIds = [];
+    }
+  }
+
+  const nextQuestion: ChoiceQuestion = {
+    ...question,
+    selectedIds: nextSelectedIds,
+  };
+  if (nextOtherText !== undefined) {
+    nextQuestion.otherText = nextOtherText;
+  } else {
+    delete nextQuestion.otherText;
+  }
+  return nextQuestion;
+}
+
 export const ScratchpadBlockSchema = z.discriminatedUnion("type", [
   MarkdownBlockSchema,
   ChecklistBlockSchema,
