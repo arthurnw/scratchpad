@@ -122,7 +122,7 @@ export function formatAnnotationsForChat(
         note.images && note.images.length > 0
           ? ` (${note.images.length} screenshot${note.images.length === 1 ? "" : "s"}: ${note.images.join(", ")})`
           : "";
-      lines.push(`- ${prefix} ${note.body}${imgSuffix}`);
+      lines.push(`- (${note.id}) ${prefix} ${note.body}${imgSuffix}`);
       for (const rep of note.replies ?? []) {
         const repImgs =
           rep.images && rep.images.length > 0

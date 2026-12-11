@@ -2307,6 +2307,7 @@ export class ScratchpadStore {
           `- **Boundary with inline chat UI**: prefer normal chat replies or inline UI cards for quick, point-in-time answers that fit comfortably in chat (test runs, build logs, single charts, quick one-off decisions). Use Scratchpad once something is too wide/complex for chat, replaces a sidebar browser preview, or will be iterated on over multiple turns. Never duplicate the same artifact in both.`,
           `- **Show, don't write walls of text**: fit the typed block to the data — KPIs/counts: \`metrics\`; flows/systems: \`diagram\` (Mermaid); tasks/plans: canonical \`tasks[]\` projected into \`checklist\`/\`board\`/\`timeline\`; tradeoffs: \`decision\` or \`variants\`; structured comparisons: \`table\`; trends: \`chart\`; verification: \`acceptance\`; multi-file review: \`code_tour\`; before/after shots: \`compare\`; interactive mockups: \`html\`. Keep \`markdown\` blocks short (1–4 lines or tight callouts); break long prose into visual blocks or a multi-column \`layout\` grid. Give a 1–2 sentence verdict in chat without restating the canvas.`,
           `- **Update incrementally**: use \`scratchpad_upsert_block\` and \`scratchpad_task_update\` in place instead of rewriting the whole canvas.`,
+          `- **Annotations**: when the user leaves comments or questions on Scratchpad, reply in-thread with \`scratchpad_reply\` (set \`resolve: true\` once addressed) or \`scratchpad_resolve_annotation\`, rather than answering only in chat.`,
           `- **Sub-tabs**: ${splitRule}`,
         ].join("\n"),
       );
@@ -2334,8 +2335,12 @@ export class ScratchpadStore {
             `${unresolvedUser} unresolved user annotation${unresolvedUser === 1 ? "" : "s"}`,
           );
         }
+        const actionHint =
+          unresolvedUser > 0
+            ? "Call scratchpad_read to inspect them, reply in-thread with scratchpad_reply, and resolve addressed notes."
+            : "Call scratchpad_read to inspect them.";
         lines.push(
-          `Scratchpad ${JSON.stringify(doc.title)} has ${parts.join(" and ")}. Call scratchpad_read to inspect them.`,
+          `Scratchpad ${JSON.stringify(doc.title)} has ${parts.join(" and ")}. ${actionHint}`,
         );
       }
     }

@@ -422,7 +422,7 @@ describe("Scratchpad HTTP REST API", () => {
 });
 
 describe("Scratchpad MCP Server (stdio)", () => {
-  it("exposes all 12 tools and executes a full canvas + canonical task + session list round-trip", async () => {
+  it("exposes all 13 tools and executes a full canvas + canonical task + annotation reply + session list round-trip", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sp-mcp-test-"));
     const transport = new StdioClientTransport({
       command: process.execPath,
@@ -443,6 +443,7 @@ describe("Scratchpad MCP Server (stdio)", () => {
         "scratchpad_comment",
         "scratchpad_read",
         "scratchpad_remove_block",
+        "scratchpad_reply",
         "scratchpad_resolve_annotation",
         "scratchpad_session_access",
         "scratchpad_session_list",
@@ -484,6 +485,50 @@ describe("Scratchpad MCP Server (stdio)", () => {
         arguments: {},
       });
       assert.ok(JSON.stringify(readRes).includes("Canonical Tasks (1/1 done)"));
+
+      // Add a comment, reply without resolving, then reply and resolve
+      const commentRes = await client.callTool({
+        name: "scratchpad_comment",
+        arguments: { blockId: "board", body: "Initial question?" },
+      });
+      const commentText = (commentRes.content as Array<{ text: string }>)[0].text;
+      const noteIdMatch = commentText.match(/note_[a-f0-9]+/);
+      assert.ok(noteIdMatch, `expected note id in: ${commentText}`);
+      const noteId = noteIdMatch[0];
+
+      const replyRes = await client.callTool({
+        name: "scratchpad_reply",
+        arguments: { annotationId: noteId, body: "Working on it." },
+      });
+      assert.equal(replyRes.isError, undefined);
+      assert.ok(JSON.stringify(replyRes).includes(`Replied to ${noteId}`));
+
+      const readOpen = await client.callTool({
+        name: "scratchpad_read",
+        arguments: { includeRawJson: true },
+      });
+      const readOpenText = (readOpen.content as Array<{ text: string }>)[0].text;
+      assert.ok(readOpenText.includes("Working on it."));
+      assert.ok(readOpenText.includes("Unresolved annotations (1)"));
+
+      const resolveReplyRes = await client.callTool({
+        name: "scratchpad_reply",
+        arguments: { annotationId: noteId, body: "Done!", resolve: true },
+      });
+      assert.ok(JSON.stringify(resolveReplyRes).includes("and resolved it"));
+
+      const readResolved = await client.callTool({
+        name: "scratchpad_read",
+        arguments: {},
+      });
+      assert.ok(JSON.stringify(readResolved).includes("Unresolved annotations (0)"));
+      assert.ok(JSON.stringify(readResolved).includes("Resolved annotations (1)"));
+
+      const missingReply = await client.callTool({
+        name: "scratchpad_reply",
+        arguments: { annotationId: "note_missing", body: "Hello?" },
+      });
+      assert.equal(missingReply.isError, true);
 
       const sessListRes = await client.callTool({
         name: "scratchpad_session_list",

@@ -292,13 +292,57 @@ export async function runMcpServer(opts?: {
   );
 
   server.tool(
+    "scratchpad_reply",
+    "Reply inside an existing annotation thread (by annotationId), optionally resolving it in the same call.",
+    {
+      sessionId: z.string().min(1).optional(),
+      annotationId: z.string().min(1),
+      body: z.string().min(1).max(4000),
+      resolve: z.boolean().default(false),
+    },
+    async (args) => {
+      const sid = args.sessionId ?? defaultSession;
+      const denied = checkOrDeny(sid, "write");
+      if (denied) return denied;
+      try {
+        const doc = args.resolve
+          ? ctx.store.resolveAnnotation(sid, args.annotationId, true, true, args.body)
+          : ctx.store.replyToAnnotation(sid, args.annotationId, {
+              body: args.body,
+              author: "agent",
+            });
+        ctx.publish({ threadId: sid, revision: doc.revision, source: "agent" });
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Replied to ${args.annotationId}${args.resolve ? " and resolved it" : ""} (rev ${doc.revision}).`,
+            },
+          ],
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Annotation not found";
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `${msg}\nHint: Call scratchpad_read to list current annotation IDs.`,
+            },
+          ],
+        };
+      }
+    },
+  );
+
+  server.tool(
     "scratchpad_resolve_annotation",
     "Resolve (or reopen) user annotations, optionally nesting an agent reply in the thread.",
     {
       sessionId: z.string().min(1).optional(),
       annotationIds: z.array(z.string().min(1)).min(1).max(50),
       resolved: z.boolean().default(true),
-      reply: z.string().max(1000).optional(),
+      reply: z.string().max(4000).optional(),
     },
     async (args) => {
       const sid = args.sessionId ?? defaultSession;

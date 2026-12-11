@@ -95,14 +95,20 @@ describe("ScratchpadStore", () => {
     assert.ok(summary.includes("signed JWTs"));
     assert.ok(summary.includes("[done] (t1) Add key rotation"));
 
-    // Format for chat
+    // Format for chat includes annotation ID so the agent can reply/resolve directly
+    const noteId = doc4.annotations[0].id;
     const chatText = formatAnnotationsForChat(doc4, true);
+    assert.ok(chatText.includes(`(${noteId})`));
     assert.ok(chatText.includes("Use short-lived tokens + refresh rotation."));
+
+    // Ambient hint instructs replying in-thread and resolving
+    const proactiveHint = store.getAmbientHint("thr_1", { proactive: true });
+    assert.ok(proactiveHint?.includes("scratchpad_reply"));
+    assert.ok(proactiveHint?.includes("resolve addressed notes"));
 
     // Agent reads (clears pending edits) and resolves annotation -> clears ambient hint
     store.markAgentRead("thr_1");
     // Agent resolves with a reply -> reply nests inside the thread, not as a separate note
-    const noteId = doc4.annotations[0].id;
     const resolvedDoc = store.resolveAnnotation(
       "thr_1",
       noteId,
