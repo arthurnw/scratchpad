@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { createHttpApp, createStandaloneContext } from "../src/server.ts";
+import { resolveMcpSessionId } from "../src/caller.ts";
+import {
+  createHttpApp,
+  createStandaloneContext,
+  ensureHttpServer,
+} from "../src/server.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cliPath = path.resolve(here, "../src/cli.ts");
@@ -355,7 +361,7 @@ describe("Scratchpad MCP Server (stdio)", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sp-mcp-test-"));
     const transport = new StdioClientTransport({
       command: process.execPath,
-      args: [cliPath, "mcp", "--port", "49321", "--session", "mcp-e2e"],
+      args: [cliPath, "mcp", "--port", "49321", "--session", "mcp-e2e", "--no-daemon"],
       env: {
         ...process.env,
         XDG_DATA_HOME: path.join(tmp, "data"),
@@ -425,6 +431,197 @@ describe("Scratchpad MCP Server (stdio)", () => {
       assert.equal(sessList[0].accessMode, "read-only");
     } finally {
       await client.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("supports multiple parallel MCP agents on the same port with isolated sessions, shared persistent daemon, and live SSE updates", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sp-parallel-mcp-"));
+    const port = 49322;
+    const baseEnv = {
+      ...process.env,
+      XDG_DATA_HOME: path.join(tmp, "data"),
+      XDG_CONFIG_HOME: path.join(tmp, "config"),
+      // Clear host session env vars to simulate two terminals with no session ID
+      SCRATCHPAD_SESSION: "",
+      BB_THREAD_ID: "",
+      CLAUDE_SESSION_ID: "",
+      CODEX_THREAD_ID: "",
+      PI_SESSION_ID: "",
+      CLAUDECODE: "1",
+    };
+
+    const transport1 = new StdioClientTransport({
+      command: process.execPath,
+      args: [cliPath, "mcp", "--port", String(port)],
+      env: baseEnv,
+    });
+    const transport2 = new StdioClientTransport({
+      command: process.execPath,
+      args: [cliPath, "mcp", "--port", String(port)],
+      env: baseEnv,
+    });
+    const client1 = new Client({ name: "agent-1", version: "0.1.0" });
+    const client2 = new Client({ name: "agent-2", version: "0.1.0" });
+
+    try {
+      // Connect both MCP agents concurrently on the same port
+      await Promise.all([client1.connect(transport1), client2.connect(transport2)]);
+
+      const res1 = await client1.callTool({
+        name: "scratchpad_set",
+        arguments: {
+          title: "Agent One Canvas",
+          blocks: [{ id: "m1", type: "markdown", content: "from agent 1" }],
+        },
+      });
+      const res2 = await client2.callTool({
+        name: "scratchpad_set",
+        arguments: {
+          title: "Agent Two Canvas",
+          blocks: [{ id: "m1", type: "markdown", content: "from agent 2" }],
+        },
+      });
+
+      const text1 = (res1.content as Array<{ text: string }>)[0].text;
+      const text2 = (res2.content as Array<{ text: string }>)[0].text;
+      const url1 = text1.match(/http:\/\/127\.0\.0\.1:\d+\/\?session=[^\s]+/)?.[0];
+      const url2 = text2.match(/http:\/\/127\.0\.0\.1:\d+\/\?session=[^\s]+/)?.[0];
+      assert.ok(url1, `Expected URL in agent 1 output: ${text1}`);
+      assert.ok(url2, `Expected URL in agent 2 output: ${text2}`);
+      assert.ok(url1.startsWith(`http://127.0.0.1:${port}/?session=`));
+      assert.ok(url2.startsWith(`http://127.0.0.1:${port}/?session=`));
+
+      const sid1 = new URL(url1).searchParams.get("session")!;
+      const sid2 = new URL(url2).searchParams.get("session")!;
+      assert.notEqual(sid1, sid2, "Parallel agents must get distinct default session IDs");
+      assert.notEqual(sid1, "default");
+      assert.notEqual(sid2, "default");
+
+      // Neither agent can overwrite the other's default read-only session
+      const crossWrite = await client2.callTool({
+        name: "scratchpad_upsert_block",
+        arguments: {
+          sessionId: sid1,
+          block: { id: "m1", type: "markdown", content: "hijack" },
+        },
+      });
+      assert.equal(crossWrite.isError, true);
+
+      // Closing Agent 1 must NOT kill the shared HTTP server
+      await client1.close();
+      const healthRes = await fetch(`http://127.0.0.1:${port}/api/health`);
+      assert.equal(healthRes.status, 200);
+
+      // Both sessions remain served over HTTP
+      const doc1Res = await fetch(`http://127.0.0.1:${port}/api/doc/${encodeURIComponent(sid1)}`, {
+        headers: { "X-Scratchpad-Role": "user" },
+      });
+      const doc2Res = await fetch(`http://127.0.0.1:${port}/api/doc/${encodeURIComponent(sid2)}`, {
+        headers: { "X-Scratchpad-Role": "user" },
+      });
+      assert.equal((await doc1Res.json()).title, "Agent One Canvas");
+      assert.equal((await doc2Res.json()).title, "Agent Two Canvas");
+
+      // Cross-process SSE live update: listen on daemon's /api/events while Agent 2 mutates
+      const sseController = new AbortController();
+      const sseRes = await fetch(
+        `http://127.0.0.1:${port}/api/events?sessionId=${encodeURIComponent(sid2)}`,
+        { signal: sseController.signal },
+      );
+      assert.equal(sseRes.status, 200);
+      const reader = sseRes.body!.getReader();
+      const decoder = new TextDecoder();
+
+      const updatePromise = (async () => {
+        let buf = "";
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          if (buf.includes("event: update") && buf.includes(sid2)) {
+            return buf;
+          }
+        }
+        return buf;
+      })();
+
+      await client2.callTool({
+        name: "scratchpad_upsert_block",
+        arguments: {
+          block: { id: "m2", type: "markdown", content: "live update from agent 2" },
+        },
+      });
+
+      const ssePayload = await Promise.race([
+        updatePromise,
+        new Promise<string>((_, reject) =>
+          setTimeout(() => reject(new Error("Timed out waiting for cross-process SSE update")), 3000),
+        ),
+      ]);
+      sseController.abort();
+      assert.ok(ssePayload.includes(sid2));
+
+      // `scratchpad serve status` and `scratchpad serve stop` manage the daemon
+      const statusOut = JSON.parse(
+        runCli(["serve", "status", "--port", String(port), "--json"], baseEnv),
+      );
+      assert.equal(statusOut.running, true);
+      assert.equal(statusOut.port, port);
+
+      runCli(["serve", "stop", "--port", String(port)], baseEnv);
+      await new Promise((r) => setTimeout(r, 150));
+      const afterStop = JSON.parse(
+        runCli(["serve", "status", "--port", String(port), "--json"], baseEnv),
+      );
+      assert.equal(afterStop.running, false);
+    } finally {
+      await client1.close().catch(() => {});
+      await client2.close().catch(() => {});
+      try {
+        runCli(["serve", "stop", "--port", String(port)], baseEnv);
+      } catch {
+        // ignore if already stopped
+      }
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("resolves deterministic host session IDs and falls back to an ephemeral port when another app holds the requested port", async () => {
+    const pinned = resolveMcpSessionId({ explicitSessionId: "my-pin", env: {} });
+    assert.deepEqual(pinned, { sessionId: "my-pin", generated: false });
+
+    const claude = resolveMcpSessionId({
+      env: { CLAUDE_SESSION_ID: "abc-123" },
+    });
+    assert.deepEqual(claude, { sessionId: "claude-abc-123", generated: false });
+
+    const gen1 = resolveMcpSessionId({ workspaceRoot: "/tmp/my-app", env: {} });
+    const gen2 = resolveMcpSessionId({ workspaceRoot: "/tmp/my-app", env: {} });
+    assert.equal(gen1.generated, true);
+    assert.ok(gen1.sessionId.startsWith("my-app-"));
+    assert.notEqual(gen1.sessionId, gen2.sessionId);
+
+    // Occupy a port with a non-Scratchpad HTTP server
+    const blocker = http.createServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.end("not scratchpad");
+    });
+    await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", () => resolve()));
+    const blockedPort = (blocker.address() as { port: number }).port;
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sp-port-fallback-"));
+    const ctx = createStandaloneContext({ dataDir: path.join(tmp, "data"), workspaceRoot: tmp });
+    try {
+      const srv = await ensureHttpServer(ctx, { port: blockedPort, daemon: false });
+      assert.equal(srv.mode, "in-process");
+      assert.notEqual(srv.port, blockedPort);
+      const health = await fetch(`${srv.url}/api/health`);
+      assert.equal(health.status, 200);
+      await srv.close?.();
+    } finally {
+      ctx.db.close();
+      await new Promise<void>((resolve) => blocker.close(() => resolve()));
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

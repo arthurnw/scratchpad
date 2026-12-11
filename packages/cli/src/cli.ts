@@ -26,7 +26,15 @@ import {
 import { z } from "zod";
 import { detectCallerFromEnv, resolvePermissionMode } from "./caller.ts";
 import { runMcpServer } from "./mcp.ts";
-import { createStandaloneContext, startHttpServer } from "./server.ts";
+import {
+  clearServerInfo,
+  createStandaloneContext,
+  defaultDataDir,
+  probeHttpServer,
+  readServerInfo,
+  startHttpServer,
+  writeServerInfo,
+} from "./server.ts";
 
 interface ParsedArgs {
   positionals: string[];
@@ -142,8 +150,8 @@ Core commands:
   history   ls | restore                     Browse or restore prior revisions
   prefs     get | set                        Read or update ~/.config/scratchpad/prefs.json
   export    [-s SESSION] [-f OUT.html]       Export self-contained interactive HTML
-  serve     [--port 4319] [-s SESSION] [--permission-mode read-only|private|open]
-  mcp       [--port 4319] [-s SESSION] [--permission-mode read-only|private|open]
+  serve     [status | stop] [--port 4319] [-s SESSION] [--permission-mode read-only|private|open]
+  mcp       [--port 4319] [-s SESSION] [--permission-mode read-only|private|open] [--no-daemon]
 
 Shortcuts:
   ls        Alias for \`session ls\`
@@ -162,8 +170,9 @@ Universal flags:
 
 const parsed = parseArgs(process.argv.slice(2));
 const [rawCmd, rawSub, ...restPos] = parsed.positionals;
-const sessionId =
-  strFlag(parsed, "session") ?? process.env.SCRATCHPAD_SESSION ?? "default";
+const explicitSessionId =
+  strFlag(parsed, "session") ?? process.env.SCRATCHPAD_SESSION;
+const sessionId = explicitSessionId ?? "default";
 const detectedCaller = detectCallerFromEnv(strFlag(parsed, "caller"));
 const callerId = detectedCaller.caller;
 const callerAgent = detectedCaller.agent;
@@ -184,15 +193,152 @@ if (rawCmd === "help") {
 if (rawCmd === "serve") {
   if (wantHelp) {
     console.log(
-      "Usage: scratchpad serve [--port 4319] [-s SESSION] [--permission-mode read-only|private|open]",
+      [
+        "Usage:",
+        "  scratchpad serve [--port 4319] [-s SESSION] [--permission-mode MODE]",
+        "  scratchpad serve status [--port 4319] [--json]",
+        "  scratchpad serve stop [--port 4319]",
+        "",
+        "Options:",
+        "  --port <n>               Local web UI port (default: 4319)",
+        "  -s, --session <id>       Default session ID to print in the URL",
+        "  --permission-mode <mode> Default mode for new sessions: read-only | private | open",
+        "  --daemon                 Run in background daemon mode (exits if dataDir is removed)",
+      ].join("\n"),
     );
     process.exit(0);
   }
-  const port = Number(strFlag(parsed, "port") ?? "4319");
+
+  const dataDir = defaultDataDir();
+  const savedInfo = readServerInfo(dataDir);
+  const port = Number(strFlag(parsed, "port") ?? savedInfo?.port ?? "4319");
+
+  if (rawSub === "status") {
+    const probe = await probeHttpServer(port);
+    const running =
+      probe.status === "scratchpad" &&
+      path.resolve(probe.dataDir ?? "") === path.resolve(dataDir);
+    const info = running
+      ? {
+          running: true,
+          pid: probe.pid ?? savedInfo?.pid ?? null,
+          port,
+          url: `http://127.0.0.1:${port}`,
+          dataDir,
+        }
+      : { running: false, pid: null, port, url: null, dataDir };
+    if (asJson) {
+      printJson(info);
+    } else if (info.running) {
+      console.log(`Scratchpad server running at ${info.url} (pid ${info.pid ?? "unknown"})`);
+    } else {
+      console.log(`Scratchpad server is not running on port ${port}.`);
+    }
+    process.exit(0);
+  }
+
+  if (rawSub === "stop") {
+    const probe = await probeHttpServer(port);
+    if (
+      probe.status === "scratchpad" &&
+      path.resolve(probe.dataDir ?? "") === path.resolve(dataDir)
+    ) {
+      let stopped = false;
+      try {
+        const res = await fetch(`http://127.0.0.1:${port}/api/internal/shutdown`, {
+          method: "POST",
+          signal: AbortSignal.timeout(1000),
+        });
+        stopped = res.ok;
+      } catch {
+        // fall back to SIGTERM
+      }
+      if (!stopped && probe.pid) {
+        try {
+          process.kill(probe.pid, "SIGTERM");
+          stopped = true;
+        } catch {
+          // ignore
+        }
+      }
+      clearServerInfo(dataDir, probe.pid);
+      console.log(stopped ? `Stopped Scratchpad server on port ${port}.` : `Could not stop Scratchpad server on port ${port}.`);
+      process.exit(stopped ? 0 : 1);
+    }
+    clearServerInfo(dataDir);
+    console.log(`No Scratchpad server running on port ${port}.`);
+    process.exit(0);
+  }
+
+  const isDaemon = boolFlag(parsed, "daemon");
   const defaultAccessMode = resolvePermissionMode(strFlag(parsed, "permission-mode"));
-  const ctx = createStandaloneContext({ defaultAccessMode });
-  const { url } = startHttpServer(ctx, port);
-  console.log(`${url}/?session=${encodeURIComponent(sessionId)}`);
+  const ctx = createStandaloneContext({ dataDir, defaultAccessMode });
+  let closed = false;
+  let srvClose: (() => Promise<void>) | null = null;
+  const shutdown = () => {
+    if (closed) return;
+    closed = true;
+    clearServerInfo(ctx.dataDir, process.pid);
+    void (srvClose ? srvClose() : Promise.resolve()).finally(() => {
+      try {
+        ctx.db.close();
+      } catch {
+        // ignore
+      }
+      process.exit(0);
+    });
+  };
+
+  let srv: Awaited<ReturnType<typeof startHttpServer>>;
+  try {
+    srv = await startHttpServer(ctx, port, { onShutdown: shutdown });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === "EADDRINUSE") {
+      const probe = await probeHttpServer(port);
+      if (
+        probe.status === "scratchpad" &&
+        path.resolve(probe.dataDir ?? "") === path.resolve(ctx.dataDir)
+      ) {
+        if (isDaemon) {
+          process.exit(0);
+        }
+        console.log(
+          `http://127.0.0.1:${port}/?session=${encodeURIComponent(sessionId)} (already running, pid ${probe.pid ?? "unknown"})`,
+        );
+        process.exit(0);
+      }
+      fail(
+        `Port ${port} is already in use by another process.`,
+        `Pass --port <other-port> (e.g. --port 4320) or stop the process using port ${port}.`,
+      );
+    }
+    throw err;
+  }
+
+  srvClose = srv.close;
+  writeServerInfo(ctx.dataDir, {
+    pid: process.pid,
+    port: srv.port,
+    url: srv.url,
+    dataDir: ctx.dataDir,
+    startedAt: Date.now(),
+  });
+
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+
+  if (isDaemon) {
+    // Exit cleanly if the dataDir disappears (e.g. ephemeral test workspace cleanup).
+    const watchTimer = setInterval(() => {
+      if (!fs.existsSync(ctx.dataDir)) {
+        shutdown();
+      }
+    }, 15_000);
+    watchTimer.unref();
+  } else {
+    console.log(`${srv.url}/?session=${encodeURIComponent(sessionId)}`);
+  }
+
   await new Promise(() => undefined);
 }
 
@@ -200,13 +346,14 @@ if (rawCmd === "mcp") {
   if (wantHelp) {
     console.log(
       [
-        "Usage: scratchpad mcp [--port 4319] [-s SESSION] [--permission-mode MODE] [--caller ID] [--skip-if-env VAR]...",
+        "Usage: scratchpad mcp [--port 4319] [-s SESSION] [--permission-mode MODE] [--caller ID] [--no-daemon] [--skip-if-env VAR]...",
         "",
         "Options:",
         "  --port <n>               Local web UI port (default: 4319)",
-        "  -s, --session <id>       Default session ID",
+        "  -s, --session <id>       Pin a specific default session ID (default: unique per agent session)",
         "  --caller <id>            Caller identity for session ownership/grants",
         "  --permission-mode <mode> Default mode for new sessions: read-only | private | open (default: read-only)",
+        "  --no-daemon              Run the web UI in-process instead of spawning a shared background daemon",
         "  --skip-if-env <VAR>      Connect as a silent 0-tool no-op if ENV var is set (repeatable).",
         "                           Also honored when SCRATCHPAD_DISABLE_MCP=1.",
       ].join("\n"),
@@ -216,12 +363,14 @@ if (rawCmd === "mcp") {
   const port = Number(strFlag(parsed, "port") ?? "4319");
   const skipIfEnv = parsed.multiFlags.get("skip-if-env") ?? [];
   const defaultAccessMode = resolvePermissionMode(strFlag(parsed, "permission-mode"));
+  const noDaemon = boolFlag(parsed, "no-daemon");
   await runMcpServer({
     port,
-    sessionId,
+    sessionId: explicitSessionId,
     skipIfEnv,
-    caller: callerId ?? undefined,
+    caller: strFlag(parsed, "caller"),
     defaultAccessMode,
+    daemon: !noDaemon,
   });
   await new Promise<void>((resolve) => {
     process.stdin.on("end", () => resolve());

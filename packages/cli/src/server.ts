@@ -1,4 +1,6 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -145,7 +147,14 @@ function readConfinedFile(
   return { full, bytes: fs.readFileSync(full) };
 }
 
-export function createHttpApp(ctx: StandaloneContext): Hono {
+export interface CreateHttpAppOptions {
+  onShutdown?: () => void;
+}
+
+export function createHttpApp(
+  ctx: StandaloneContext,
+  opts?: CreateHttpAppOptions,
+): Hono {
   const app = new Hono();
 
   // Security headers, DNS-rebinding protection, and cross-site CSRF protection
@@ -188,6 +197,36 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
       return c.json({ error: "Malformed JSON payload" }, 400);
     }
     return c.json({ error: "Internal server error" }, 500);
+  });
+
+  app.get("/api/health", (c) =>
+    c.json({
+      ok: true,
+      service: "scratchpad",
+      pid: process.pid,
+      dataDir: ctx.dataDir,
+    }),
+  );
+
+  app.post("/api/internal/notify", async (c) => {
+    const body = z
+      .object({
+        threadId: z.string().min(1),
+        revision: z.number().int().nonnegative(),
+        source: z.enum(["agent", "user"]),
+        autoOpen: z.boolean().optional(),
+      })
+      .parse(await c.req.json());
+    ctx.publish(body);
+    return c.json({ ok: true });
+  });
+
+  app.post("/api/internal/shutdown", (c) => {
+    if (!opts?.onShutdown) {
+      return c.json({ error: "Shutdown not supported in this mode" }, 405);
+    }
+    setTimeout(() => opts.onShutdown?.(), 20);
+    return c.json({ ok: true });
   });
 
   function emit(
@@ -1144,14 +1183,260 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
   return app;
 }
 
-export function startHttpServer(
+export interface ServerInfo {
+  pid: number;
+  port: number;
+  url: string;
+  dataDir: string;
+  startedAt: number;
+}
+
+export function serverInfoPath(dataDir: string): string {
+  return path.join(dataDir, "server.json");
+}
+
+export function readServerInfo(dataDir: string): ServerInfo | null {
+  try {
+    const raw = fs.readFileSync(serverInfoPath(dataDir), "utf8");
+    const parsed = JSON.parse(raw) as Partial<ServerInfo>;
+    if (
+      typeof parsed.pid === "number" &&
+      typeof parsed.port === "number" &&
+      typeof parsed.url === "string" &&
+      typeof parsed.dataDir === "string"
+    ) {
+      return parsed as ServerInfo;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeServerInfo(dataDir: string, info: ServerInfo): void {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const target = serverInfoPath(dataDir);
+  const tmp = `${target}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(info, null, 2), "utf8");
+  fs.renameSync(tmp, target);
+}
+
+export function clearServerInfo(dataDir: string, expectedPid?: number): void {
+  try {
+    if (expectedPid !== undefined) {
+      const existing = readServerInfo(dataDir);
+      if (existing && existing.pid !== expectedPid) return;
+    }
+    fs.unlinkSync(serverInfoPath(dataDir));
+  } catch {
+    // ignore missing file
+  }
+}
+
+export interface HealthProbeResult {
+  status: "scratchpad" | "other" | "unreachable";
+  pid?: number;
+  dataDir?: string;
+}
+
+export async function probeHttpServer(
+  port: number,
+  timeoutMs = 500,
+): Promise<HealthProbeResult> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/health`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return { status: "other" };
+    const body = (await res.json()) as {
+      ok?: boolean;
+      service?: string;
+      pid?: number;
+      dataDir?: string;
+    };
+    if (body?.ok && body?.service === "scratchpad") {
+      return { status: "scratchpad", pid: body.pid, dataDir: body.dataDir };
+    }
+    return { status: "other" };
+  } catch {
+    return { status: "unreachable" };
+  }
+}
+
+export function notifyHttpServer(
+  baseUrl: string,
+  signal: ScratchpadUpdateSignal,
+): void {
+  if (!baseUrl) return;
+  void fetch(`${baseUrl}/api/internal/notify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(signal),
+    signal: AbortSignal.timeout(1000),
+  }).catch(() => {
+    // best-effort live refresh notification
+  });
+}
+
+export interface StartedHttpServer {
+  url: string;
+  port: number;
+  close: () => Promise<void>;
+}
+
+export async function startHttpServer(
   ctx: StandaloneContext,
   port = 4319,
-): { url: string; close: () => void } {
-  const app = createHttpApp(ctx);
-  const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" });
-  return {
-    url: `http://127.0.0.1:${port}`,
-    close: () => server.close(),
-  };
+  opts?: CreateHttpAppOptions,
+): Promise<StartedHttpServer> {
+  const app = createHttpApp(ctx, opts);
+  return await new Promise<StartedHttpServer>((resolve, reject) => {
+    const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" });
+    const onError = (err: Error) => {
+      server.off("listening", onListening);
+      reject(err);
+    };
+    const onListening = () => {
+      server.off("error", onError);
+      const addr = server.address();
+      const boundPort =
+        addr && typeof addr === "object" ? (addr as AddressInfo).port : port;
+      resolve({
+        url: `http://127.0.0.1:${boundPort}`,
+        port: boundPort,
+        close: () =>
+          new Promise<void>((res) => {
+            server.close(() => res());
+          }),
+      });
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+  });
+}
+
+export interface EnsureHttpServerResult {
+  url: string;
+  port: number;
+  mode: "reused" | "daemon" | "in-process";
+  close?: () => Promise<void>;
+}
+
+function isSameDir(a?: string, b?: string): boolean {
+  if (!a || !b) return false;
+  return path.resolve(a) === path.resolve(b);
+}
+
+async function waitForDaemonHealth(
+  port: number,
+  expectedDataDir: string,
+  timeoutMs = 3000,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const probe = await probeHttpServer(port, 300);
+    if (probe.status === "scratchpad" && isSameDir(probe.dataDir, expectedDataDir)) {
+      return true;
+    }
+    if (probe.status === "other") return false;
+    await new Promise((r) => setTimeout(r, 60));
+  }
+  return false;
+}
+
+/**
+ * Ensure a local HTTP + SSE UI server is reachable for `ctx.dataDir`.
+ * - Reuses an already-running Scratchpad server on `port` if it serves the same `dataDir`.
+ * - Otherwise spawns a detached `scratchpad serve --daemon` process (unless `daemon: false`
+ *   or `port === 0`) so parallel agents share one persistent UI server that survives any
+ *   single agent exiting.
+ * - If `port` is occupied by a non-Scratchpad process or a server with a different `dataDir`,
+ *   falls back to an in-process server on an OS-assigned ephemeral port so MCP never crashes.
+ */
+export async function ensureHttpServer(
+  ctx: StandaloneContext,
+  opts?: {
+    port?: number;
+    daemon?: boolean;
+    defaultAccessMode?: SessionAccessMode;
+  },
+): Promise<EnsureHttpServerResult> {
+  const requestedPort = opts?.port ?? 4319;
+  const allowDaemon =
+    opts?.daemon !== false &&
+    process.env.SCRATCHPAD_NO_DAEMON !== "1" &&
+    process.env.SCRATCHPAD_NO_DAEMON?.toLowerCase() !== "true" &&
+    requestedPort !== 0;
+
+  if (requestedPort !== 0) {
+    const probe = await probeHttpServer(requestedPort);
+    if (probe.status === "scratchpad" && isSameDir(probe.dataDir, ctx.dataDir)) {
+      return {
+        url: `http://127.0.0.1:${requestedPort}`,
+        port: requestedPort,
+        mode: "reused",
+      };
+    }
+    if (probe.status !== "unreachable") {
+      // Port is occupied by another app or a Scratchpad server for a different dataDir.
+      const srv = await startHttpServer(ctx, 0);
+      return { url: srv.url, port: srv.port, mode: "in-process", close: srv.close };
+    }
+  }
+
+  if (allowDaemon) {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const cliEntry = path.resolve(here, "cli.ts");
+    const cliJs = path.resolve(here, "cli.js");
+    const entry = fs.existsSync(cliEntry) ? cliEntry : cliJs;
+    if (fs.existsSync(entry)) {
+      const args = [
+        entry,
+        "serve",
+        "--port",
+        String(requestedPort),
+        "--daemon",
+      ];
+      if (opts?.defaultAccessMode) {
+        args.push("--permission-mode", opts.defaultAccessMode);
+      }
+      try {
+        const child = spawn(process.execPath, args, {
+          detached: true,
+          stdio: "ignore",
+          env: process.env,
+        });
+        child.unref();
+        const ready = await waitForDaemonHealth(requestedPort, ctx.dataDir);
+        if (ready) {
+          return {
+            url: `http://127.0.0.1:${requestedPort}`,
+            port: requestedPort,
+            mode: "daemon",
+          };
+        }
+      } catch {
+        // fall through to in-process server
+      }
+    }
+  }
+
+  try {
+    const srv = await startHttpServer(ctx, requestedPort);
+    return { url: srv.url, port: srv.port, mode: "in-process", close: srv.close };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === "EADDRINUSE" && requestedPort !== 0) {
+      // Another parallel process may have bound the port while we raced.
+      const probe = await probeHttpServer(requestedPort);
+      if (probe.status === "scratchpad" && isSameDir(probe.dataDir, ctx.dataDir)) {
+        return {
+          url: `http://127.0.0.1:${requestedPort}`,
+          port: requestedPort,
+          mode: "reused",
+        };
+      }
+    }
+    const srv = await startHttpServer(ctx, 0);
+    return { url: srv.url, port: srv.port, mode: "in-process", close: srv.close };
+  }
 }

@@ -15,10 +15,12 @@ import {
   type SessionGrantAccess,
 } from "@arthurnw/scratchpad-core";
 import { z } from "zod";
-import { detectCallerFromEnv } from "./caller.ts";
+import { detectCallerFromEnv, resolveMcpSessionId } from "./caller.ts";
 import {
   createStandaloneContext,
-  startHttpServer,
+  ensureHttpServer,
+  notifyHttpServer,
+  type EnsureHttpServerResult,
   type StandaloneContext,
 } from "./server.ts";
 
@@ -29,6 +31,7 @@ export async function runMcpServer(opts?: {
   skipIfEnv?: string[];
   caller?: string;
   defaultAccessMode?: SessionAccessMode;
+  daemon?: boolean;
 }) {
   const skipReason =
     process.env.SCRATCHPAD_DISABLE_MCP === "1" ||
@@ -47,12 +50,21 @@ export async function runMcpServer(opts?: {
     return;
   }
 
-  const defaultSession = opts?.sessionId ?? "default";
+  const workspaceRoot = opts?.workspaceRoot ?? process.cwd();
   const detected = detectCallerFromEnv(opts?.caller);
-  const mcpCaller = detected.caller ?? `mcp:${defaultSession}`;
+  const resolvedSession = resolveMcpSessionId({
+    explicitSessionId: opts?.sessionId,
+    workspaceRoot,
+    agent: detected.agent,
+  });
+  const defaultSession = resolvedSession.sessionId;
   const mcpAgent = detected.agent ?? "mcp";
+  const mcpCaller =
+    detected.sessionScoped && detected.caller
+      ? detected.caller
+      : `${mcpAgent}:${defaultSession}`;
   const ctx: StandaloneContext = createStandaloneContext({
-    workspaceRoot: opts?.workspaceRoot,
+    workspaceRoot,
     defaultAccessMode: opts?.defaultAccessMode,
   });
 
@@ -84,21 +96,40 @@ export async function runMcpServer(opts?: {
     return !meta || !meta.owner || meta.owner === mcpCaller;
   }
 
-  // Start local HTTP + SSE UI server alongside MCP so the user can view/edit live
-  let uiUrl = "";
+  // Ensure a local HTTP + SSE UI server is running (shared daemon or fallback)
+  let httpServer: EnsureHttpServerResult | null = null;
+  let uiBaseUrl = `http://127.0.0.1:${opts?.port ?? 4319}`;
   try {
-    const srv = startHttpServer(ctx, opts?.port ?? 4319);
-    uiUrl = `${srv.url}/?session=${encodeURIComponent(defaultSession)}`;
+    httpServer = await ensureHttpServer(ctx, {
+      port: opts?.port ?? 4319,
+      daemon: opts?.daemon,
+      defaultAccessMode: opts?.defaultAccessMode,
+    });
+    uiBaseUrl = httpServer.url;
   } catch {
-    uiUrl = `http://127.0.0.1:${opts?.port ?? 4319}/?session=${encodeURIComponent(defaultSession)}`;
+    // Keep fallback URL; MCP tools still work directly against SQLite
   }
 
+  const sessionUrl = (sid: string) =>
+    `${uiBaseUrl}/?session=${encodeURIComponent(sid)}`;
+
+  const localPublish = ctx.publish;
+  ctx.publish = (signal) => {
+    localPublish(signal);
+    if (httpServer && httpServer.mode !== "in-process") {
+      notifyHttpServer(httpServer.url, signal);
+    }
+  };
+
   const prefs = ctx.prefs.get();
-  const instructions =
-    ctx.store.getAmbientHint(defaultSession, {
-      proactive: prefs.proactiveAgent,
-      pageSplitThreshold: prefs.pageSplitThreshold,
-    }) ?? undefined;
+  const ambientHint = ctx.store.getAmbientHint(defaultSession, {
+    proactive: prefs.proactiveAgent,
+    pageSplitThreshold: prefs.pageSplitThreshold,
+  });
+  const sessionNote = `Default Scratchpad session for this agent: "${defaultSession}" (${sessionUrl(defaultSession)}). Omit sessionId to write to your own isolated scratchpad, or pass another sessionId to collaborate.`;
+  const instructions = ambientHint
+    ? `${ambientHint}\n\n${sessionNote}`
+    : sessionNote;
 
   const server = new McpServer(
     {
@@ -131,7 +162,7 @@ export async function runMcpServer(opts?: {
         content: [
           {
             type: "text",
-            text: `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)). View at ${uiUrl}`,
+            text: `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)). View at ${sessionUrl(sid)}`,
           },
         ],
       };
@@ -161,7 +192,7 @@ export async function runMcpServer(opts?: {
         content: [
           {
             type: "text",
-            text: `Upserted ${args.block.type} block "${args.block.id}" (rev ${doc.revision}).`,
+            text: `Upserted ${args.block.type} block "${args.block.id}" (rev ${doc.revision}). View at ${sessionUrl(sid)}`,
           },
         ],
       };
@@ -209,7 +240,12 @@ export async function runMcpServer(opts?: {
       const doc = ctx.store.markAgentRead(sid);
       if (!doc) {
         return {
-          content: [{ type: "text", text: `No scratchpad yet. View at ${uiUrl}` }],
+          content: [
+            {
+              type: "text",
+              text: `No scratchpad yet for session "${sid}". View at ${sessionUrl(sid)}`,
+            },
+          ],
         };
       }
       const summary = summarizeDocumentForAgent(doc);
