@@ -5,6 +5,11 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import Database from "better-sqlite3";
 import {
+  buildPortableSnapshot,
+  renderExportHtml,
+  slugifyFilename,
+} from "../src/export.ts";
+import {
   formatAnnotationsForChat,
   formatTextDiffSnippet,
   summarizeDocumentForAgent,
@@ -386,5 +391,38 @@ describe("ScratchpadStore", () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it("builds a portable HTML export snapshot with inlined code and images", async () => {
+    const store = createStore();
+    const doc = store.setDoc("thr_exp", {
+      title: "Q4 Architecture Review!",
+      blocks: [
+        { id: "c1", type: "code", path: "src/app.ts", from: 1, to: 3 },
+        { id: "i1", type: "image", src: "shot.png" },
+      ],
+    });
+    const prefs = new ScratchpadPrefsStore(path.join(os.tmpdir(), "nonexistent-sp-prefs.json")).get();
+    const snap = await buildPortableSnapshot(doc, prefs, {
+      readSnippet: async () => "const x = 1;",
+      readImageDataUrl: async () => "data:image/png;base64,AAAA",
+    });
+
+    assert.equal(snap.doc.blocks[0].type, "code");
+    if (snap.doc.blocks[0].type === "code") {
+      assert.equal(snap.doc.blocks[0].content, "const x = 1;");
+    }
+    assert.equal(snap.doc.blocks[1].type, "image");
+    if (snap.doc.blocks[1].type === "image") {
+      assert.equal(snap.doc.blocks[1].src, "data:image/png;base64,AAAA");
+    }
+
+    const html = renderExportHtml(
+      "<html><head><title>Scratchpad</title><!--SCRATCHPAD_SNAPSHOT--></head><body></body></html>",
+      snap,
+    );
+    assert.ok(html.includes("<title>Q4 Architecture Review! — Scratchpad</title>"));
+    assert.ok(html.includes('id="__SCRATCHPAD_SNAPSHOT__"'));
+    assert.equal(slugifyFilename(doc.title), "q4-architecture-review.html");
   });
 });

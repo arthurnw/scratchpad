@@ -21,6 +21,9 @@ import {
   TableCellSchema,
   TaskPrioritySchema,
   ToneSchema,
+  buildPortableSnapshot,
+  renderExportHtml,
+  slugifyFilename,
   type ScratchpadUpdateSignal,
 } from "@arthurnw/scratchpad-core";
 import { z } from "zod";
@@ -674,6 +677,71 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
 
   app.get("/api/doc/:id/revisions", (c) => {
     return c.json(ctx.store.listRevisions(c.req.param("id")));
+  });
+
+  app.get("/api/doc/:id/export", async (c) => {
+    const id = c.req.param("id");
+    const doc = ctx.store.get(id);
+    if (!doc) return c.text("Scratchpad not found", 404);
+    const includeAnnotations = c.req.query("notes") !== "false";
+
+    const hereDir = path.dirname(fileURLToPath(import.meta.url));
+    const templatePath = path.resolve(
+      hereDir,
+      "../../core/assets/export-template.html",
+    );
+    if (!fs.existsSync(templatePath)) {
+      return c.text("Export template not built yet. Run `npm run build`.", 500);
+    }
+
+    const snapshot = await buildPortableSnapshot(doc, ctx.prefs.get(), {
+      includeAnnotations,
+      readSnippet: async (filePath, from, to) => {
+        try {
+          const full = resolveConfinedFile(filePath, ctx.workspaceRoot);
+          const lines = fs.readFileSync(full, "utf8").split(/\r?\n/);
+          const start = Math.max(1, from ?? 1);
+          const end = Math.min(lines.length, to ?? lines.length);
+          return from !== undefined || to !== undefined
+            ? lines.slice(start - 1, end).join("\n")
+            : lines.join("\n");
+        } catch {
+          return null;
+        }
+      },
+      readImageDataUrl: async (src) => {
+        try {
+          const full = resolveConfinedFile(src, ctx.workspaceRoot);
+          const mime = IMAGE_MIME[path.extname(full).toLowerCase()];
+          if (!mime) return null;
+          return `data:${mime};base64,${fs.readFileSync(full).toString("base64")}`;
+        } catch {
+          return null;
+        }
+      },
+      readNoteImageDataUrl: async (relPath) => {
+        try {
+          const full = path.resolve(ctx.dataDir, relPath);
+          if (!safeWithin(full, noteImagesDir) || !fs.existsSync(full)) {
+            return null;
+          }
+          const mime = IMAGE_MIME[path.extname(full).toLowerCase()] ?? "image/png";
+          return `data:${mime};base64,${fs.readFileSync(full).toString("base64")}`;
+        } catch {
+          return null;
+        }
+      },
+    });
+
+    const html = renderExportHtml(fs.readFileSync(templatePath, "utf8"), snapshot);
+    const fileName = slugifyFilename(doc.title);
+    return new Response(html, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${fileName}"`,
+      },
+    });
   });
 
   app.post("/api/doc/:id/revisions/:rev/restore", (c) => {

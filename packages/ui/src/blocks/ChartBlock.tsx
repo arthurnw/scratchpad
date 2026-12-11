@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -17,8 +17,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Button } from "../primitives.tsx";
-import { Icon } from "../primitives.tsx";
+import { useScratchpadAdapter } from "../adapter.tsx";
+import { copySvgAsPng } from "../copySvgPng.ts";
+import { Button, Icon } from "../primitives.tsx";
 import type { ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
 
 type ChartBlockData = Extract<ScratchpadBlock, { type: "chart" }>;
@@ -95,7 +96,9 @@ export function ChartBlock({
   block: ChartBlockData;
   onAnnotateBlock?: () => void;
 }) {
+  const { onToastSuccess, onToastError } = useScratchpadAdapter();
   const [showTable, setShowTable] = useState(false);
+  const chartWrapRef = useRef<HTMLDivElement>(null);
 
   const height = block.height ?? 230;
   const rows = block.data;
@@ -126,6 +129,25 @@ export function ChartBlock({
             ))}
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {!showTable && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+              onClick={async () => {
+                const res = await copySvgAsPng(
+                  chartWrapRef.current,
+                  `${block.id}.png`,
+                );
+                if (res === "copied") onToastSuccess("Copied chart PNG");
+                else if (res === "downloaded") onToastSuccess("Downloaded chart PNG");
+                else onToastError("Could not capture chart PNG");
+              }}
+            >
+              PNG
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -189,9 +211,11 @@ export function ChartBlock({
           </table>
         </div>
       ) : block.chartType === "pie" ? (
-        <RechartsPie block={block} height={height} />
+        <div ref={chartWrapRef}>
+          <RechartsPie block={block} height={height} />
+        </div>
       ) : (
-        <div style={{ width: "100%", height }}>
+        <div ref={chartWrapRef} style={{ width: "100%", height }}>
           <ResponsiveContainer width="100%" height="100%">
             {renderCartesian(block)}
           </ResponsiveContainer>

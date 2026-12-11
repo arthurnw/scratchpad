@@ -1,6 +1,4 @@
-import type { SelectedLineRange } from "@pierre/diffs";
-import { File as PierreFile } from "@pierre/diffs/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useScratchpadAdapter } from "../adapter.tsx";
 import { Button, Icon } from "../primitives.tsx";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
@@ -30,9 +28,10 @@ export function CodeBlock({
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [selectedRange, setSelectedRange] = useState<SelectedLineRange | null>(
-    null,
-  );
+  const [selectedRange, setSelectedRange] = useState<{
+    start: number;
+    end: number;
+  } | null>(null);
 
   const needsLoad = block.content === undefined && Boolean(block.path);
 
@@ -66,32 +65,10 @@ export function CodeBlock({
   const baseLine = block.from ?? 1;
   const lineCount = content ? content.split(/\r?\n/).length : 1;
 
-  const fileObj = useMemo(
-    () => ({
-      name: virtualPath,
-      contents: content,
-    }),
-    [virtualPath, content],
-  );
-
   const effectiveMode =
     themeMode === "inherit" ? codeTheme.mode : themeMode;
 
-  const options = useMemo(
-    () => ({
-      theme: (effectiveMode === "light" ? "github-light" : codeTheme.name) as never,
-      themeType: effectiveMode,
-      overflow: "scroll" as const,
-      disableFileHeader: true,
-      enableLineSelection: true,
-      onLineSelectionEnd: (range: SelectedLineRange | null) => {
-        setSelectedRange(range);
-      },
-    }),
-    [codeTheme.name, effectiveMode],
-  );
-
-  // Convert Pierre's 1-based snippet line numbers to real file line numbers
+  // Convert 1-based snippet line numbers to real file line numbers
   const realStart = selectedRange
     ? baseLine + Math.min(selectedRange.start, selectedRange.end) - 1
     : null;
@@ -186,10 +163,13 @@ export function CodeBlock({
       </div>
 
       <div className="max-h-96 overflow-auto text-xs">
-        <PierreFile
-          file={fileObj}
-          selectedLines={selectedRange}
-          options={options}
+        <renderers.Code
+          content={content}
+          path={virtualPath}
+          baseLine={baseLine}
+          themeMode={effectiveMode}
+          selectedRange={selectedRange}
+          onSelectLines={setSelectedRange}
         />
       </div>
     </div>

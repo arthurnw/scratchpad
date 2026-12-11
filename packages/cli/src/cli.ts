@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   ChecklistStatusSchema,
   ScratchpadBlockSchema,
@@ -8,7 +10,10 @@ import {
   TaskPrioritySchema,
   ToneSchema,
   blockLabel,
+  buildPortableSnapshot,
   formatAnchorLabel,
+  renderExportHtml,
+  slugifyFilename,
   summarizeDocumentForAgent,
   type ChecklistStatus,
   type TaskPriority,
@@ -131,6 +136,7 @@ Core commands:
   edits     ls | clear                       Inspect or clear pending user edits
   history   ls | restore                     Browse or restore prior revisions
   prefs     get | set                        Read or update ~/.config/scratchpad/prefs.json
+  export    [-s SESSION] [-f OUT.html]       Export self-contained interactive HTML
   serve     [--port 4319] [-s SESSION]       Run local HTTP + SSE web UI server
   mcp       [--port 4319] [-s SESSION]       Run stdio MCP server (+ local web UI)
 
@@ -689,6 +695,38 @@ try {
         break;
       }
       fail(`Unknown prefs subcommand "${sub}".`);
+    }
+
+    case "export": {
+      if (wantHelp) {
+        console.log(`Usage:
+  scratchpad export [-s SESSION] [-f OUT.html] [--no-notes]`);
+        break;
+      }
+      const doc = ctx.store.get(sessionId);
+      if (!doc) fail(`No scratchpad for session "${sessionId}".`);
+      const hereDir = path.dirname(fileURLToPath(import.meta.url));
+      const templatePath = path.resolve(
+        hereDir,
+        "../../core/assets/export-template.html",
+      );
+      if (!fs.existsSync(templatePath)) {
+        fail("Export template not built yet.", "Run `npm run build` in the scratchpad repo.");
+      }
+      const includeAnnotations = !boolFlag(parsed, "no-notes");
+      const snapshot = await buildPortableSnapshot(doc, ctx.prefs.get(), {
+        includeAnnotations,
+      });
+      const html = renderExportHtml(fs.readFileSync(templatePath, "utf8"), snapshot);
+      const outFile = strFlag(parsed, "file") ?? slugifyFilename(doc.title);
+      if (outFile === "-") {
+        process.stdout.write(html);
+      } else {
+        fs.writeFileSync(outFile, html, "utf8");
+        if (asJson) printJson({ ok: true, file: path.resolve(outFile), bytes: Buffer.byteLength(html) });
+        else console.log(`Exported ${outFile} (${Math.round(Buffer.byteLength(html) / 1024)} KB)`);
+      }
+      break;
     }
 
     default:

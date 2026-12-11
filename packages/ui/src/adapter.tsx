@@ -196,6 +196,14 @@ export interface ScratchpadRenderers {
     path: string;
     view?: "unified" | "split";
   }>;
+  Code: ComponentType<{
+    content: string;
+    path: string;
+    baseLine: number;
+    themeMode: "light" | "dark";
+    selectedRange?: { start: number; end: number } | null;
+    onSelectLines?: (range: { start: number; end: number } | null) => void;
+  }>;
   Icon: ComponentType<{
     name: string;
     fallback?: string;
@@ -209,6 +217,7 @@ export interface ScratchpadAdapter {
   renderers: ScratchpadRenderers;
   onInsertToChat?: (text: string) => void;
   onSendToAgent?: (text: string) => Promise<void>;
+  onExportHtml?: (sessionId: string, title: string) => Promise<void>;
   onCopyText: (text: string) => Promise<boolean>;
   onToastSuccess: (message: string) => void;
   onToastError: (fallbackMessage: string, error?: unknown) => void;

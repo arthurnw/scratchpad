@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useScratchpadAdapter } from "../adapter.tsx";
+import { copySvgAsPng } from "../copySvgPng.ts";
 import { Button, Icon } from "../primitives.tsx";
 import type { ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
 
@@ -12,10 +13,11 @@ export function DiagramBlock({
   block: DiagramBlockData;
   onAnnotateBlock?: () => void;
 }) {
-  const { renderers } = useScratchpadAdapter();
+  const { renderers, onToastSuccess, onToastError } = useScratchpadAdapter();
   const Markdown = renderers.Markdown;
   const [zoom, setZoom] = useState(1);
   const [selectedDetail, setSelectedDetail] = useState<string | null>(null);
+  const diagramWrapRef = useRef<HTMLDivElement>(null);
   const detailEntries = block.details ? Object.entries(block.details) : [];
 
   const fenced = `\`\`\`mermaid\n${block.mermaid}\n\`\`\``;
@@ -57,6 +59,23 @@ export function DiagramBlock({
             Reset
           </Button>
         )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+          onClick={async () => {
+            const res = await copySvgAsPng(
+              diagramWrapRef.current,
+              `${block.id}.png`,
+            );
+            if (res === "copied") onToastSuccess("Copied diagram PNG");
+            else if (res === "downloaded") onToastSuccess("Downloaded diagram PNG");
+            else onToastError("Could not capture diagram PNG");
+          }}
+        >
+          PNG
+        </Button>
         {onAnnotateBlock && (
           <Button
             type="button"
@@ -72,6 +91,7 @@ export function DiagramBlock({
       </div>
 
       <div
+        ref={diagramWrapRef}
         data-no-sidebar-swipe
         data-no-secondary-panel-swipe
         className="overflow-auto rounded-md border border-border/50 bg-background/50 p-3"

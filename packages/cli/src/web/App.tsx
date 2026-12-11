@@ -4,7 +4,8 @@ import {
   type ScratchpadAdapter,
   type ScratchpadTransport,
 } from "@arthurnw/scratchpad-ui";
-import { PatchDiff } from "@pierre/diffs/react";
+import type { SelectedLineRange } from "@pierre/diffs";
+import { File as PierreFile, PatchDiff } from "@pierre/diffs/react";
 import * as LucideIcons from "lucide-react";
 import { marked } from "marked";
 import { useMemo, useState } from "react";
@@ -225,6 +226,46 @@ function StandaloneDiff({
   );
 }
 
+function StandaloneCode({
+  content,
+  path: filePath,
+  themeMode,
+  selectedRange,
+  onSelectLines,
+}: {
+  content: string;
+  path: string;
+  baseLine: number;
+  themeMode: "light" | "dark";
+  selectedRange?: { start: number; end: number } | null;
+  onSelectLines?: (range: { start: number; end: number } | null) => void;
+}) {
+  const fileObj = useMemo(
+    () => ({ name: filePath, contents: content }),
+    [filePath, content],
+  );
+  const options = useMemo(
+    () => ({
+      theme: (themeMode === "light" ? "github-light" : "github-dark") as never,
+      themeType: themeMode,
+      overflow: "scroll" as const,
+      disableFileHeader: true,
+      enableLineSelection: true,
+      onLineSelectionEnd: (range: SelectedLineRange | null) => {
+        onSelectLines?.(range ? { start: range.start, end: range.end } : null);
+      },
+    }),
+    [themeMode, onSelectLines],
+  );
+  return (
+    <PierreFile
+      file={fileObj}
+      selectedLines={selectedRange ?? null}
+      options={options}
+    />
+  );
+}
+
 function StandaloneIcon({
   name,
   fallback,
@@ -263,8 +304,12 @@ export function App() {
       renderers: {
         Markdown: StandaloneMarkdown,
         Diff: StandaloneDiff,
+        Code: StandaloneCode,
         Icon: StandaloneIcon,
         codeTheme: { mode: "light", name: "github-light" },
+      },
+      onExportHtml: async (id) => {
+        window.open(`/api/doc/${encodeURIComponent(id)}/export`, "_blank");
       },
       onCopyText: async (text) => {
         try {

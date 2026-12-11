@@ -301,6 +301,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     transport,
     onInsertToChat,
     onSendToAgent,
+    onExportHtml,
     onCopyText,
     onToastSuccess,
     onToastError,
@@ -1567,6 +1568,19 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                       <Icon name="RotateCcw" className="size-3.5" />
                       <span>Version history</span>
                     </button>
+                    {onExportHtml && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          void onExportHtml(threadId, doc.title);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      >
+                        <Icon name="Download" fallback="ArrowDown" className="size-3.5" />
+                        <span>Export HTML</span>
+                      </button>
+                    )}
 
                     <div className="my-1 border-t border-border/60" />
                     <button
