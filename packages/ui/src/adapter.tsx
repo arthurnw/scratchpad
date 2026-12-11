@@ -187,7 +187,7 @@ export interface ScratchpadTransport {
   savePersonalNotes?(
     sessionId: string,
     html: string,
-  ): Promise<{ html: string; updatedAt: string }>;
+  ): Promise<{ html: string; updatedAt: string | null }>;
   subscribe(
     sessionId: string,
     onSignal: (signal: ScratchpadUpdateSignal) => void,
