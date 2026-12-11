@@ -1461,7 +1461,7 @@ export async function ensureHttpServer(
         const child = spawn(process.execPath, args, {
           detached: true,
           stdio: "ignore",
-          env: process.env,
+          env: { ...process.env, SCRATCHPAD_DAEMON_CHILD: "1" },
         });
         child.unref();
         const ready = await waitForDaemonHealth(requestedPort, ctx.dataDir);

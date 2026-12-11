@@ -30,6 +30,7 @@ import {
   clearServerInfo,
   createStandaloneContext,
   defaultDataDir,
+  ensureHttpServer,
   probeHttpServer,
   readServerInfo,
   startHttpServer,
@@ -195,15 +196,14 @@ if (rawCmd === "serve") {
     console.log(
       [
         "Usage:",
-        "  scratchpad serve [--port 4319] [-s SESSION] [--permission-mode MODE]",
-        "  scratchpad serve status [--port 4319] [--json]",
-        "  scratchpad serve stop [--port 4319]",
+        "  scratchpad serve [--port 4319] [-s SESSION] [--permission-mode MODE] [-d|--daemon]",
+        "  scratchpad serve start|restart|status|stop [--port 4319] [--json]",
         "",
         "Options:",
         "  --port <n>               Local web UI port (default: 4319)",
         "  -s, --session <id>       Default session ID to print in the URL",
         "  --permission-mode <mode> Default mode for new sessions: read-only | private | open",
-        "  --daemon                 Run in background daemon mode (exits if dataDir is removed)",
+        "  -d, --daemon             Detach into a background daemon and return immediately",
       ].join("\n"),
     );
     process.exit(0);
@@ -237,7 +237,7 @@ if (rawCmd === "serve") {
     process.exit(0);
   }
 
-  if (rawSub === "stop") {
+  async function stopRunningServer(): Promise<boolean> {
     const probe = await probeHttpServer(port);
     if (
       probe.status === "scratchpad" &&
@@ -262,15 +262,87 @@ if (rawCmd === "serve") {
         }
       }
       clearServerInfo(dataDir, probe.pid);
-      console.log(stopped ? `Stopped Scratchpad server on port ${port}.` : `Could not stop Scratchpad server on port ${port}.`);
-      process.exit(stopped ? 0 : 1);
+      for (let i = 0; i < 20; i++) {
+        const check = await probeHttpServer(port);
+        if (check.status === "unreachable") break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return stopped;
     }
     clearServerInfo(dataDir);
-    console.log(`No Scratchpad server running on port ${port}.`);
+    return false;
+  }
+
+  if (rawSub === "stop") {
+    const probe = await probeHttpServer(port);
+    const wasRunning =
+      probe.status === "scratchpad" &&
+      path.resolve(probe.dataDir ?? "") === path.resolve(dataDir);
+    const stopped = await stopRunningServer();
+    if (!wasRunning) {
+      console.log(`No Scratchpad server running on port ${port}.`);
+      process.exit(0);
+    }
+    console.log(
+      stopped
+        ? `Stopped Scratchpad server on port ${port}.`
+        : `Could not stop Scratchpad server on port ${port}.`,
+    );
+    process.exit(stopped ? 0 : 1);
+  }
+
+  const isDaemonChild = process.env.SCRATCHPAD_DAEMON_CHILD === "1";
+  const wantDetach =
+    !isDaemonChild &&
+    (rawSub === "start" ||
+      rawSub === "restart" ||
+      boolFlag(parsed, "daemon") ||
+      boolFlag(parsed, "d"));
+
+  if (wantDetach) {
+    if (rawSub === "restart") {
+      await stopRunningServer();
+    }
+    const defaultAccessMode = resolvePermissionMode(
+      strFlag(parsed, "permission-mode"),
+    );
+    const ctx = createStandaloneContext({ dataDir, defaultAccessMode });
+    const res = await ensureHttpServer(ctx, {
+      port,
+      daemon: true,
+      defaultAccessMode,
+    });
+    try {
+      ctx.db.close();
+    } catch {
+      // ignore
+    }
+    if (res.mode === "in-process") {
+      await res.close?.();
+      fail(
+        `Could not start background Scratchpad daemon on port ${port}.`,
+        `Try a different port with --port <n> or run \`scratchpad serve\` in the foreground to see errors.`,
+      );
+    }
+    const info = readServerInfo(dataDir);
+    if (asJson) {
+      printJson({
+        running: true,
+        mode: res.mode,
+        pid: info?.pid ?? null,
+        port: res.port,
+        url: res.url,
+        dataDir,
+      });
+    } else {
+      console.log(
+        `${res.url}/?session=${encodeURIComponent(sessionId)} (${res.mode === "reused" ? "already running" : "started daemon"}, pid ${info?.pid ?? "unknown"})`,
+      );
+    }
     process.exit(0);
   }
 
-  const isDaemon = boolFlag(parsed, "daemon");
+  const isDaemon = boolFlag(parsed, "daemon") || isDaemonChild;
   const defaultAccessMode = resolvePermissionMode(strFlag(parsed, "permission-mode"));
   const ctx = createStandaloneContext({ dataDir, defaultAccessMode });
   let closed = false;
