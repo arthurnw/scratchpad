@@ -431,4 +431,45 @@ describe("ScratchpadStore", () => {
     assert.ok(html.includes('id="__SCRATCHPAD_SNAPSHOT__"'));
     assert.equal(slugifyFilename(doc.title), "q4-architecture-review.html");
   });
+
+  it("isolates personal notes from agent state, supports multi-page sub-tabs, and builds proactive ambient hints", () => {
+    const store = createStore();
+
+    // Personal notes work even before any agent canvas exists
+    assert.equal(store.getPersonalNotes("t1").html, "");
+    const saved = store.savePersonalNotes("t1", "<h2>Backlog</h2><ul><li>Idea</li></ul>");
+    assert.ok(saved.updatedAt);
+    assert.equal(store.getAmbientHint("t1"), null);
+
+    // Proactive hint works on empty thread and respects pageSplitThreshold
+    const proactiveHint = store.getAmbientHint("t1", {
+      proactive: true,
+      pageSplitThreshold: "compact",
+    });
+    assert.ok(proactiveHint && proactiveHint.includes("Reach for Scratchpad first"));
+    assert.ok(proactiveHint && proactiveHint.includes(">3 blocks"));
+
+    // Agent setDoc does not touch personal notes
+    store.setDoc("t1", {
+      title: "Multi-page Demo",
+      blocks: [{ id: "overview_md", type: "markdown", content: "Overview" }],
+    });
+    assert.equal(
+      store.getPersonalNotes("t1").html,
+      "<h2>Backlog</h2><ul><li>Idea</li></ul>",
+    );
+
+    // Upserting a block with pageId auto-seeds Overview + creates new sub-tab
+    const withPage = store.upsertBlock("t1", {
+      block: { id: "mockup_1", type: "html", html: "<div>Mockup</div>" },
+      pageId: "mockup",
+      pageTitle: "UI Mockup",
+    });
+    assert.equal(withPage.pages?.length, 2);
+    assert.equal(withPage.pages?.[0].id, "overview");
+    assert.deepEqual(withPage.pages?.[0].blockIds, ["overview_md"]);
+    assert.equal(withPage.pages?.[1].id, "mockup");
+    assert.equal(withPage.pages?.[1].title, "UI Mockup");
+    assert.deepEqual(withPage.pages?.[1].blockIds, ["mockup_1"]);
+  });
 });

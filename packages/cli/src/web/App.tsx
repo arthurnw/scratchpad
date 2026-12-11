@@ -5,6 +5,7 @@ import {
   type ScratchpadTransport,
 } from "@arthurnw/scratchpad-ui";
 import { HandDrawnMermaid } from "@arthurnw/scratchpad-ui/mermaid";
+import { PersonalNotesEditor } from "@arthurnw/scratchpad-ui/personal-notes";
 import { slugifyFilename } from "@arthurnw/scratchpad-core/export";
 import type { SelectedLineRange } from "@pierre/diffs";
 import { File as PierreFile, PatchDiff } from "@pierre/diffs/react";
@@ -156,6 +157,13 @@ function createHttpTransport(): ScratchpadTransport {
     getPrefs: () => apiJson("/api/prefs"),
     updatePrefs: (patch) =>
       apiJson("/api/prefs", { method: "PATCH", body: JSON.stringify(patch) }),
+    getPersonalNotes: (sessionId) =>
+      apiJson(`/api/doc/${encodeURIComponent(sessionId)}/personal-notes`),
+    savePersonalNotes: (sessionId, html) =>
+      apiJson(`/api/doc/${encodeURIComponent(sessionId)}/personal-notes`, {
+        method: "PUT",
+        body: JSON.stringify({ html }),
+      }),
     subscribe: (sessionId, onSignal) => {
       const es = new EventSource(
         `/api/events?sessionId=${encodeURIComponent(sessionId)}`,
@@ -305,6 +313,7 @@ export function App() {
         Diff: StandaloneDiff,
         Code: StandaloneCode,
         Diagram: HandDrawnMermaid,
+        PersonalNotes: PersonalNotesEditor,
         Icon: StandaloneIcon,
         codeTheme: { mode: "light", name: "github-light" },
       },

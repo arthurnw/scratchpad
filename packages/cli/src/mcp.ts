@@ -4,6 +4,7 @@ import {
   AnnotationAnchorSchema,
   ChecklistStatusSchema,
   ScratchpadBlockSchema,
+  ScratchpadPageSchema,
   ScratchpadTaskSchema,
   TaskPrioritySchema,
   ToneSchema,
@@ -42,12 +43,13 @@ export async function runMcpServer(opts?: {
 
   server.tool(
     "scratchpad_set",
-    "Create or replace the Scratchpad document with an optional HTML/CSS layout (<block id='...' /> slots) and strongly-typed interactive blocks.",
+    "Create or replace the Scratchpad document with an optional HTML/CSS layout (<block id='...' /> slots), optional sub-tab pages, and strongly-typed interactive blocks.",
     {
       sessionId: z.string().min(1).optional(),
       title: z.string().min(1).max(200).optional(),
       subtitle: z.string().max(400).optional(),
       layout: z.string().max(200_000).nullable().optional(),
+      pages: z.array(ScratchpadPageSchema).max(20).nullable().optional(),
       tasks: z.array(ScratchpadTaskSchema).max(500).optional(),
       blocks: z.array(ScratchpadBlockSchema).max(100).default([]),
       clearAnnotations: z.boolean().optional(),
@@ -69,7 +71,7 @@ export async function runMcpServer(opts?: {
 
   server.tool(
     "scratchpad_upsert_block",
-    "Add or update a single block by id without rewriting sibling blocks or layout.",
+    "Add or update a single block by id without rewriting sibling blocks or layout. Optionally assign it to a sub-tab via pageId/pageTitle.",
     {
       sessionId: z.string().min(1).optional(),
       block: ScratchpadBlockSchema,
@@ -77,6 +79,8 @@ export async function runMcpServer(opts?: {
       subtitle: z.string().max(400).optional(),
       position: z.enum(["start", "end"]).optional(),
       afterBlockId: z.string().min(1).optional(),
+      pageId: z.string().min(1).max(120).optional(),
+      pageTitle: z.string().min(1).max(80).optional(),
     },
     async (args) => {
       const sid = args.sessionId ?? defaultSession;

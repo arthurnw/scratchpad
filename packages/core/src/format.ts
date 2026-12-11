@@ -175,6 +175,14 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
   );
   if (doc.subtitle) out.push(doc.subtitle);
 
+  if (doc.pages && doc.pages.length > 0) {
+    out.push("");
+    out.push(`## Pages (${doc.pages.length})`);
+    for (const p of doc.pages) {
+      out.push(`- **${p.title}** (${p.id}): [${p.blockIds.join(", ")}]`);
+    }
+  }
+
   const tasks = doc.tasks ?? [];
   if (tasks.length > 0) {
     const done = tasks.filter((t) => t.status === "done").length;

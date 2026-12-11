@@ -140,6 +140,17 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
     return c.json(ctx.prefs.update(body));
   });
 
+  // Private human-only notes (intentionally not exposed to MCP/agents)
+  app.get("/api/doc/:id/personal-notes", (c) => {
+    return c.json(ctx.store.getPersonalNotes(c.req.param("id")));
+  });
+  app.put("/api/doc/:id/personal-notes", async (c) => {
+    const body = z
+      .object({ html: z.string().max(200_000) })
+      .parse(await c.req.json());
+    return c.json(ctx.store.savePersonalNotes(c.req.param("id"), body.html));
+  });
+
   // SSE realtime stream
   app.get("/api/events", (c) => {
     const sessionId = c.req.query("sessionId");

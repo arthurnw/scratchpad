@@ -486,11 +486,21 @@ export const ScratchpadPendingEditSchema = z.object({
 });
 export type ScratchpadPendingEdit = z.infer<typeof ScratchpadPendingEditSchema>;
 
+export const ScratchpadPageSchema = z.object({
+  id: z.string().min(1).max(120),
+  title: z.string().min(1).max(80),
+  icon: z.string().max(40).optional(),
+  layout: z.string().max(200_000).optional(),
+  blockIds: z.array(z.string().min(1).max(120)).max(100).default([]),
+});
+export type ScratchpadPage = z.infer<typeof ScratchpadPageSchema>;
+
 export const ScratchpadDocumentSchema = z.object({
   threadId: z.string().min(1),
   title: z.string().min(1).max(200),
   subtitle: z.string().max(400).optional(),
   layout: z.string().max(200_000).optional(),
+  pages: z.array(ScratchpadPageSchema).max(20).optional(),
   tasks: z.array(ScratchpadTaskSchema).max(500).default([]),
   blocks: z.array(ScratchpadBlockSchema).max(100),
   annotations: z.array(ScratchpadAnnotationSchema).max(500),
@@ -509,10 +519,15 @@ export interface ScratchpadRevisionSummary {
   updatedAt: string;
 }
 
+export const PageSplitThresholdSchema = z.enum(["compact", "balanced", "long"]);
+export type PageSplitThreshold = z.infer<typeof PageSplitThresholdSchema>;
+
 export const ScratchpadPrefsSchema = z.object({
   theme: z.enum(["paper", "light", "midnight", "match"]).default("paper"),
   annotationMode: z.enum(["sidebar", "inline", "popover"]).default("sidebar"),
   autoNotify: z.boolean().default(false),
+  proactiveAgent: z.boolean().default(true),
+  pageSplitThreshold: PageSplitThresholdSchema.default("balanced"),
   railWidth: z.number().finite().min(210).max(520).default(276),
   fonts: z
     .object({
@@ -534,6 +549,8 @@ export const ScratchpadPrefsPatchSchema = z.object({
   theme: z.enum(["paper", "light", "midnight", "match"]).optional(),
   annotationMode: z.enum(["sidebar", "inline", "popover"]).optional(),
   autoNotify: z.boolean().optional(),
+  proactiveAgent: z.boolean().optional(),
+  pageSplitThreshold: PageSplitThresholdSchema.optional(),
   railWidth: z.number().finite().min(210).max(520).optional(),
   fonts: z
     .object({

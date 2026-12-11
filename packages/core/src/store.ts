@@ -6,9 +6,11 @@ import {
   type AnnotationAnchor,
   type ChecklistStatus,
   type InputValue,
+  type PageSplitThreshold,
   type ScratchpadAnnotation,
   type ScratchpadBlock,
   type ScratchpadDocument,
+  type ScratchpadPage,
   type ScratchpadPendingEdit,
   type ScratchpadRevisionSummary,
   type ScratchpadTask,
@@ -29,14 +31,25 @@ export const MIGRATIONS = [
     created_at TEXT NOT NULL,
     PRIMARY KEY (thread_id, revision)
   )`,
+  `CREATE TABLE IF NOT EXISTS scratchpad_personal_notes (
+    thread_id TEXT PRIMARY KEY,
+    content_html TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+  )`,
 ];
 
 const MAX_REVISIONS_PER_THREAD = 25;
+
+export interface PersonalNotesRecord {
+  html: string;
+  updatedAt: string | null;
+}
 
 export interface SetDocInput {
   title?: string;
   subtitle?: string;
   layout?: string | null;
+  pages?: ScratchpadPage[] | null;
   tasks?: ScratchpadTask[];
   blocks: ScratchpadBlock[];
   clearAnnotations?: boolean;
@@ -48,6 +61,8 @@ export interface UpsertBlockInput {
   subtitle?: string;
   position?: "start" | "end";
   afterBlockId?: string;
+  pageId?: string;
+  pageTitle?: string;
 }
 
 export class ScratchpadStore {
@@ -217,6 +232,37 @@ export class ScratchpadStore {
     return res.changes > 0;
   }
 
+  getPersonalNotes(threadId: string): PersonalNotesRecord {
+    const row = this.db
+      .prepare(
+        "SELECT content_html, updated_at FROM scratchpad_personal_notes WHERE thread_id = ?",
+      )
+      .get(threadId) as { content_html: string; updated_at: string } | undefined;
+    if (!row) return { html: "", updatedAt: null };
+    return { html: row.content_html, updatedAt: row.updated_at };
+  }
+
+  savePersonalNotes(threadId: string, html: string): PersonalNotesRecord {
+    const updatedAt = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO scratchpad_personal_notes (thread_id, content_html, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(thread_id) DO UPDATE SET
+           content_html = excluded.content_html,
+           updated_at = excluded.updated_at`,
+      )
+      .run(threadId, html, updatedAt);
+    return { html, updatedAt };
+  }
+
+  deletePersonalNotes(threadId: string): boolean {
+    const res = this.db
+      .prepare("DELETE FROM scratchpad_personal_notes WHERE thread_id = ?")
+      .run(threadId);
+    return res.changes > 0;
+  }
+
   setDoc(threadId: string, input: SetDocInput): ScratchpadDocument {
     const existing = this.get(threadId);
     const now = new Date().toISOString();
@@ -234,12 +280,20 @@ export class ScratchpadStore {
           ? input.layout
           : existing?.layout;
 
+    const nextPages =
+      input.pages === null
+        ? undefined
+        : input.pages !== undefined
+          ? input.pages
+          : existing?.pages;
+
     return this.save({
       threadId,
       title: input.title ?? existing?.title ?? "Scratchpad",
       subtitle:
         input.subtitle !== undefined ? input.subtitle : existing?.subtitle,
       ...(nextLayout !== undefined ? { layout: nextLayout } : {}),
+      ...(nextPages !== undefined ? { pages: nextPages } : {}),
       tasks: input.tasks !== undefined ? input.tasks : existing?.tasks ?? [],
       blocks: input.blocks,
       annotations,
@@ -272,6 +326,45 @@ export class ScratchpadStore {
       blocks.push(input.block);
     }
 
+    let pages = existing?.pages ? existing.pages.map((p) => ({ ...p, blockIds: [...p.blockIds] })) : undefined;
+    if (input.pageId) {
+      if (!pages) {
+        // Auto-seed an Overview page for any pre-existing blocks so nothing disappears
+        const existingIds = (existing?.blocks ?? [])
+          .map((b) => b.id)
+          .filter((id) => id !== input.block.id);
+        pages =
+          existingIds.length > 0
+            ? [
+                {
+                  id: "overview",
+                  title: "Overview",
+                  ...(existing?.layout ? { layout: existing.layout } : {}),
+                  blockIds: existingIds,
+                },
+              ]
+            : [];
+      }
+      let targetPage = pages.find((p) => p.id === input.pageId);
+      if (!targetPage) {
+        targetPage = {
+          id: input.pageId,
+          title:
+            input.pageTitle?.trim() ||
+            input.pageId
+              .replace(/[-_]+/g, " ")
+              .replace(/\b\w/g, (c) => c.toUpperCase()),
+          blockIds: [],
+        };
+        pages.push(targetPage);
+      } else if (input.pageTitle?.trim()) {
+        targetPage.title = input.pageTitle.trim();
+      }
+      if (!targetPage.blockIds.includes(input.block.id)) {
+        targetPage.blockIds.push(input.block.id);
+      }
+    }
+
     const revision = (existing?.revision ?? 0) + 1;
     return this.save({
       threadId,
@@ -279,6 +372,7 @@ export class ScratchpadStore {
       subtitle:
         input.subtitle !== undefined ? input.subtitle : existing?.subtitle,
       ...(existing?.layout !== undefined ? { layout: existing.layout } : {}),
+      ...(pages !== undefined ? { pages } : {}),
       tasks: existing?.tasks ?? [],
       blocks,
       annotations: existing?.annotations ?? [],
@@ -294,9 +388,16 @@ export class ScratchpadStore {
     const existing = this.get(threadId);
     if (!existing) return null;
     const blocks = existing.blocks.filter((b) => b.id !== blockId);
+    const pages = existing.pages
+      ?.map((p) => ({
+        ...p,
+        blockIds: p.blockIds.filter((id) => id !== blockId),
+      }))
+      .filter((p) => p.blockIds.length > 0 || (p.layout && p.layout.trim().length > 0));
     const revision = existing.revision + 1;
     return this.save({
       ...existing,
+      ...(pages !== undefined ? { pages } : {}),
       blocks,
       revision,
       updatedAt: new Date().toISOString(),
@@ -1430,29 +1531,56 @@ export class ScratchpadStore {
     });
   }
 
-  getAmbientHint(threadId: string): string | null {
-    const doc = this.get(threadId);
-    if (!doc) return null;
-    const unresolvedUser = doc.annotations.filter(
-      (a) => !a.resolved && a.author === "user",
-    ).length;
-    const pendingEditCount = (doc.pendingEdits ?? []).length;
-    const hasUserEdits = doc.userMutatedSinceAgentRead || pendingEditCount > 0;
-    if (unresolvedUser === 0 && !hasUserEdits) return null;
+  getAmbientHint(
+    threadId: string,
+    options?: {
+      proactive?: boolean;
+      pageSplitThreshold?: PageSplitThreshold;
+    },
+  ): string | null {
+    const lines: string[] = [];
 
-    const parts: string[] = [];
-    if (pendingEditCount > 0) {
-      parts.push(
-        `${pendingEditCount} manual user edit${pendingEditCount === 1 ? "" : "s"}`,
+    if (options?.proactive) {
+      const splitRule =
+        options.pageSplitThreshold === "compact"
+          ? "Split into sub-tabs (`pages`) early — once the canvas has >3 blocks, ~1.5 screens of content, or mixes distinct artifacts (e.g. notes + UI mockup)."
+          : options.pageSplitThreshold === "long"
+            ? "Keep content on one scrollable canvas until it exceeds ~8+ blocks / ~4 screens, then split into sub-tabs (`pages`) by topic or artifact."
+            : "Once the canvas grows beyond ~5–6 blocks (~2–3 screens of scrolling) or mixes distinct artifacts (e.g. a plan/decisions + a UI mockup), organize it into sub-tabs using `pages` (or `pageId` on `scratchpad_upsert_block`).";
+
+      lines.push(
+        `Scratchpad (side panel) is your primary workspace for showing persistent visual or structured artifacts — UI mockups (\`html\` blocks), architecture diagrams, decision matrices, running task lists, specs, comparisons, and multi-file walkthroughs. Reach for Scratchpad first instead of dumping long tables/diagrams into chat or opening a sidebar browser preview, and update it incrementally as decisions and facts emerge. ${splitRule}`,
       );
-    } else if (doc.userMutatedSinceAgentRead) {
-      parts.push("user edits since your last read");
     }
-    if (unresolvedUser > 0) {
-      parts.push(
-        `${unresolvedUser} unresolved user annotation${unresolvedUser === 1 ? "" : "s"}`,
-      );
+
+    const doc = this.get(threadId);
+    if (doc) {
+      const unresolvedUser = doc.annotations.filter(
+        (a) => !a.resolved && a.author === "user",
+      ).length;
+      const pendingEditCount = (doc.pendingEdits ?? []).length;
+      const hasUserEdits =
+        doc.userMutatedSinceAgentRead || pendingEditCount > 0;
+      if (unresolvedUser > 0 || hasUserEdits) {
+        const parts: string[] = [];
+        if (pendingEditCount > 0) {
+          parts.push(
+            `${pendingEditCount} manual user edit${pendingEditCount === 1 ? "" : "s"}`,
+          );
+        } else if (doc.userMutatedSinceAgentRead) {
+          parts.push("user edits since your last read");
+        }
+        if (unresolvedUser > 0) {
+          parts.push(
+            `${unresolvedUser} unresolved user annotation${unresolvedUser === 1 ? "" : "s"}`,
+          );
+        }
+        lines.push(
+          `Scratchpad ${JSON.stringify(doc.title)} has ${parts.join(" and ")}. Call scratchpad_read to inspect them.`,
+        );
+      }
     }
-    return `Scratchpad ${JSON.stringify(doc.title)} has ${parts.join(" and ")}. Call scratchpad_read to inspect them.`;
+
+    return lines.length > 0 ? lines.join("\n\n") : null;
   }
 }

@@ -181,6 +181,13 @@ export interface ScratchpadTransport {
   ): Promise<ScratchpadDocument>;
   getPrefs(): Promise<ScratchpadPrefs>;
   updatePrefs(patch: ScratchpadPrefsPatch): Promise<ScratchpadPrefs>;
+  getPersonalNotes?(
+    sessionId: string,
+  ): Promise<{ html: string; updatedAt: string | null }>;
+  savePersonalNotes?(
+    sessionId: string,
+    html: string,
+  ): Promise<{ html: string; updatedAt: string }>;
   subscribe(
     sessionId: string,
     onSignal: (signal: ScratchpadUpdateSignal) => void,
@@ -210,6 +217,14 @@ export interface ScratchpadRenderers {
     source: string;
     themeId?: string;
     themeVars?: Record<string, string>;
+  }>;
+  /** Optional private human-only WYSIWYG notes pad (omitted from static HTML export) */
+  PersonalNotes?: ComponentType<{
+    sessionId: string;
+    initialHtml: string;
+    onSave: (html: string) => Promise<void>;
+    onInsertToChat?: (text: string) => void;
+    onCopyText?: (text: string) => Promise<boolean>;
   }>;
   Icon: ComponentType<{
     name: string;

@@ -22,8 +22,10 @@ import {
   type AnnotationAnchor,
   type ChecklistStatus,
   type InputValue,
+  type PageSplitThreshold,
   type ScratchpadBlock,
   type ScratchpadDocument,
+  type ScratchpadPage,
   type ScratchpadPrefsPatch,
   type ScratchpadTask,
   type TaskFilter,
@@ -299,6 +301,7 @@ interface ScratchpadViewProps {
 export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   const {
     transport,
+    renderers,
     onInsertToChat,
     onSendToAgent,
     onExportHtml,
@@ -318,7 +321,14 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     DEFAULT_PREFS.annotationMode,
   );
   const [autoNotify, setAutoNotify] = useState<boolean>(DEFAULT_PREFS.autoNotify);
+  const [proactiveAgent, setProactiveAgent] = useState<boolean>(
+    DEFAULT_PREFS.proactiveAgent,
+  );
+  const [pageSplitThreshold, setPageSplitThreshold] =
+    useState<PageSplitThreshold>(DEFAULT_PREFS.pageSplitThreshold);
   const [railWidth, setRailWidth] = useState<number>(DEFAULT_PREFS.railWidth);
+  const [activeTab, setActiveTab] = useState<string>("__canvas__");
+  const [personalNotesHtml, setPersonalNotesHtml] = useState<string>("");
   const [editMode, setEditMode] = useState(false);
   const [activeFormats, setActiveFormats] =
     useState<ActiveFormatState>(EMPTY_FORMATS);
@@ -363,6 +373,8 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         setThemeId(prefs.theme);
         setAnnotationMode(prefs.annotationMode);
         setAutoNotify(prefs.autoNotify);
+        setProactiveAgent(prefs.proactiveAgent);
+        setPageSplitThreshold(prefs.pageSplitThreshold);
         setRailWidth(prefs.railWidth);
         setFontPrefs({
           heading: HEADING_FONTS.some((f) => f.id === prefs.fonts.heading)
@@ -475,6 +487,46 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
       persistPrefs({ autoNotify: next });
       return next;
     });
+  }
+
+  function toggleProactiveAgent() {
+    setProactiveAgent((cur) => {
+      const next = !cur;
+      persistPrefs({ proactiveAgent: next });
+      return next;
+    });
+  }
+
+  function selectPageSplitThreshold(next: PageSplitThreshold) {
+    setPageSplitThreshold(next);
+    persistPrefs({ pageSplitThreshold: next });
+  }
+
+  // Load private human-only notes for this thread
+  useEffect(() => {
+    let cancelled = false;
+    setActiveTab("__canvas__");
+    if (!transport.getPersonalNotes) {
+      setPersonalNotesHtml("");
+      return;
+    }
+    transport
+      .getPersonalNotes(threadId)
+      .then((res) => {
+        if (!cancelled) setPersonalNotesHtml(res.html ?? "");
+      })
+      .catch(() => {
+        if (!cancelled) setPersonalNotesHtml("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [threadId, transport]);
+
+  async function handleSavePersonalNotes(html: string) {
+    setPersonalNotesHtml(html);
+    if (!transport.savePersonalNotes) return;
+    await transport.savePersonalNotes(threadId, html);
   }
 
   async function maybeAutoNotifyEdit(nextDoc: ScratchpadDocument) {
@@ -962,28 +1014,97 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     );
   }
 
+  const PersonalNotesComp = renderers.PersonalNotes;
+  const hasPersonalNotesContent =
+    personalNotesHtml.replace(/<[^>]+>/g, "").trim().length > 0;
+
   if (!doc || (doc.blocks.length === 0 && !doc.layout)) {
     return (
       <div
         data-scratchpad-root={themeId}
         style={rootStyle}
-        className="flex h-full flex-col items-center justify-center gap-2 bg-background p-6 text-center text-foreground"
+        className="flex h-full flex-col overflow-hidden bg-background text-foreground"
       >
-        <Icon
-          name="NotebookPen"
-          className="size-7 text-muted-foreground/60"
-        />
-        <div className="text-sm font-medium text-foreground">
-          Scratchpad is empty
-        </div>
-        <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
-          Ask the agent to draw a plan, checklist, table, chart, diagram, diff,
-          or interactive HTML canvas here. Any notes or toggles you make stay
-          synced with the agent.
-        </p>
+        {PersonalNotesComp && (
+          <div className="flex shrink-0 items-center justify-between border-b border-border bg-card/70 px-4 py-1.5 text-xs">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setActiveTab("__canvas__")}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  activeTab !== "__my_notes__"
+                    ? "bg-muted text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Canvas
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("__my_notes__")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  activeTab === "__my_notes__"
+                    ? "bg-muted text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <span>My Notes</span>
+                {hasPersonalNotesContent && (
+                  <span className="size-1.5 rounded-full bg-primary" />
+                )}
+              </button>
+            </div>
+            <span className="text-[10px] text-muted-foreground">
+              {activeTab === "__my_notes__"
+                ? "Private · hidden from agents"
+                : "Shared with agent"}
+            </span>
+          </div>
+        )}
+        {activeTab === "__my_notes__" && PersonalNotesComp ? (
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <PersonalNotesComp
+              sessionId={threadId}
+              initialHtml={personalNotesHtml}
+              onSave={handleSavePersonalNotes}
+              onInsertToChat={onInsertToChat}
+              onCopyText={onCopyText}
+            />
+          </div>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
+            <Icon
+              name="NotebookPen"
+              className="size-7 text-muted-foreground/60"
+            />
+            <div className="text-sm font-medium text-foreground">
+              Scratchpad is empty
+            </div>
+            <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
+              Ask the agent to draw a plan, mockup, checklist, table, chart,
+              diagram, or diff here — or switch to{" "}
+              <button
+                type="button"
+                onClick={() => setActiveTab("__my_notes__")}
+                className="font-medium text-primary underline-offset-2 hover:underline"
+              >
+                My Notes
+              </button>{" "}
+              for your private scratchpad.
+            </p>
+          </div>
+        )}
       </div>
     );
   }
+
+  const pages: ScratchpadPage[] = doc.pages ?? [];
+  const hasMultiplePages = pages.length >= 2;
+  const isMyNotesTab = activeTab === "__my_notes__" && Boolean(PersonalNotesComp);
+  const activePage: ScratchpadPage | null =
+    !isMyNotesTab && hasMultiplePages
+      ? (pages.find((p) => p.id === activeTab) ?? pages[0])
+      : null;
 
   const unresolvedCount = doc.annotations.filter((a) => !a.resolved).length;
   const resolvedCount = doc.annotations.length - unresolvedCount;
@@ -1000,18 +1121,28 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     (a) => showResolved || !a.resolved,
   );
 
-  const isFullBleedHtml =
-    !doc.layout &&
-    doc.blocks.length === 1 &&
-    doc.blocks[0].type === "html" &&
-    Boolean(doc.blocks[0].fullBleed);
-
   const blocksById = new Map(doc.blocks.map((b) => [b.id, b]));
-  const referencedInLayout = doc.layout
-    ? extractReferencedBlockIds(doc.layout)
+  const visibleBlocks: ScratchpadBlock[] = activePage
+    ? activePage.blockIds
+        .map((id) => blocksById.get(id))
+        .filter((b): b is ScratchpadBlock => Boolean(b))
+    : doc.blocks;
+  const activeLayout: string | undefined = activePage
+    ? activePage.layout
+    : doc.layout;
+
+  const isFullBleedHtml =
+    !isMyNotesTab &&
+    !activeLayout &&
+    visibleBlocks.length === 1 &&
+    visibleBlocks[0].type === "html" &&
+    Boolean(visibleBlocks[0].fullBleed);
+
+  const referencedInLayout = activeLayout
+    ? extractReferencedBlockIds(activeLayout)
     : null;
   const unplacedBlocks = referencedInLayout
-    ? doc.blocks.filter((b) => !referencedInLayout.has(b.id))
+    ? visibleBlocks.filter((b) => !referencedInLayout.has(b.id))
     : [];
 
   function openComposer(
@@ -1102,6 +1233,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
 
   const showSidebar =
     !presentMode &&
+    !isMyNotesTab &&
     annotationMode === "sidebar" &&
     sidebarOpen &&
     !isFullBleedHtml;
@@ -1534,16 +1666,60 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                     <div className="my-1 border-t border-border/60" />
 
                     <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Editing
+                      Agent
                     </div>
+                    <button
+                      type="button"
+                      onClick={toggleProactiveAgent}
+                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      title="Encourage agents to reach for Scratchpad first for mockups, diagrams, decisions, and plans"
+                    >
+                      <span>Proactive agent</span>
+                      {proactiveAgent && (
+                        <Icon name="Check" className="size-3.5 text-primary" />
+                      )}
+                    </button>
                     <button
                       type="button"
                       onClick={toggleAutoNotify}
                       className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                     >
-                      <span>Auto-notify agent</span>
+                      <span>Auto-notify on edit</span>
                       {autoNotify && <Icon name="Check" className="size-3.5 text-primary" />}
                     </button>
+                    <div className="mt-1 px-2 py-1">
+                      <div className="mb-1 text-[10px] text-muted-foreground">
+                        Split into sub-tabs
+                      </div>
+                      <div className="grid grid-cols-3 gap-0.5 rounded-md border border-border/70 bg-muted/40 p-0.5">
+                        {(
+                          [
+                            { id: "compact", label: "Compact" },
+                            { id: "balanced", label: "Balanced" },
+                            { id: "long", label: "Long" },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => selectPageSplitThreshold(opt.id)}
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                              pageSplitThreshold === opt.id
+                                ? "bg-background text-foreground shadow-xs"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="my-1 border-t border-border/60" />
+
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Editing
+                    </div>
                     {doc.layout && (
                       <button
                         type="button"
@@ -1642,8 +1818,64 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
       </header>
       )}
 
+      {/* Sub-tabs bar (agent pages + private My Notes pad) */}
+      {!presentMode && (hasMultiplePages || PersonalNotesComp) && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-card/50 px-4 py-1 text-xs">
+          <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
+            {hasMultiplePages ? (
+              pages.map((p) => {
+                const isActive = !isMyNotesTab && activePage?.id === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setActiveTab(p.id)}
+                    className={`shrink-0 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                      isActive
+                        ? "bg-muted text-foreground"
+                        : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                    }`}
+                  >
+                    {p.title}
+                  </button>
+                );
+              })
+            ) : (
+              <button
+                type="button"
+                onClick={() => setActiveTab("__canvas__")}
+                className={`shrink-0 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  !isMyNotesTab
+                    ? "bg-muted text-foreground"
+                    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                }`}
+              >
+                Canvas
+              </button>
+            )}
+          </div>
+          {PersonalNotesComp && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("__my_notes__")}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                isMyNotesTab
+                  ? "bg-primary/15 text-primary"
+                  : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+              }`}
+              title="Private WYSIWYG scratchpad — hidden from agents"
+            >
+              <span>My Notes</span>
+              {hasPersonalNotesContent && (
+                <span className="size-1.5 rounded-full bg-primary" />
+              )}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Edit mode formatting rail pinned outside the scroll container so toggling Edit never shifts scroll */}
-      {editMode && !presentMode && !isFullBleedHtml && (
+      {editMode && !presentMode && !isFullBleedHtml && !isMyNotesTab && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-primary/25 bg-card px-4 py-1.5 text-xs text-foreground">
           <div className="flex items-center gap-0.5">
             {(
@@ -1698,19 +1930,29 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
 
       {/* Main area + optional Plannotator-style Notes Sidebar */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {isFullBleedHtml && doc.blocks[0].type === "html" ? (
+        {isMyNotesTab && PersonalNotesComp ? (
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <PersonalNotesComp
+              sessionId={threadId}
+              initialHtml={personalNotesHtml}
+              onSave={handleSavePersonalNotes}
+              onInsertToChat={onInsertToChat}
+              onCopyText={onCopyText}
+            />
+          </div>
+        ) : isFullBleedHtml && visibleBlocks[0]?.type === "html" ? (
           <div className="min-h-0 flex-1">
             <HtmlBlock
-              block={doc.blocks[0]}
+              block={visibleBlocks[0]}
               fullBleed
               themeVars={activeTheme.vars}
               onUpdateState={(state) =>
-                void handleUpdateHtmlState(doc.blocks[0].id, state)
+                void handleUpdateHtmlState(visibleBlocks[0].id, state)
               }
               onProposeToChat={(text) => handleInsertToComposer(text)}
             />
           </div>
-        ) : doc.layout ? (
+        ) : activeLayout ? (
           <div
             ref={scrollContainerRef}
             className="scratchpad-scaled min-h-0 flex-1 overflow-y-auto"
@@ -1735,7 +1977,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
               </div>
             )}
             <HtmlLayoutRenderer
-              layout={doc.layout}
+              layout={activeLayout}
               scopeId={threadId}
               editMode={editMode}
               onUpdateLayout={(nextLayout, meta) =>
@@ -1816,7 +2058,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                   : "mx-auto max-w-4xl space-y-4 px-5 py-4"
               }
             >
-            {doc.blocks.map((block) => renderMountedBlock(block, "card"))}
+            {visibleBlocks.map((block) => renderMountedBlock(block, "card"))}
 
             {annotationMode === "inline" && hasVisibleOrphans && (
               <section className="overflow-hidden rounded-lg border border-dashed border-border bg-muted/20">
