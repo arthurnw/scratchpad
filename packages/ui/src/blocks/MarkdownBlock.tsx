@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useScratchpadAdapter } from "../adapter.tsx";
 import { Button, Icon } from "../primitives.tsx";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
@@ -13,11 +13,21 @@ const TONE_CLASSES: Record<NonNullable<MarkdownBlockData["tone"]>, string> = {
   danger: "border-l-2 border-destructive/60 bg-destructive/5 pl-3 py-1 rounded-r",
 };
 
+interface SelectionPopup {
+  quote: string;
+  x: number;
+  yTop: number;
+  yBottom: number;
+}
+
 interface MarkdownBlockProps {
   block: MarkdownBlockData;
   editMode?: boolean;
   onSaveContent?: (content: string) => void;
-  onAnnotate: (anchor: AnnotationAnchor) => void;
+  onAnnotate: (
+    anchor: AnnotationAnchor,
+    point?: { x: number; y: number },
+  ) => void;
 }
 
 export function MarkdownBlock({
@@ -29,9 +39,37 @@ export function MarkdownBlock({
   const { renderers } = useScratchpadAdapter();
   const Markdown = renderers.Markdown;
   const [collapsed, setCollapsed] = useState(Boolean(block.collapsed));
-  const [selectedQuote, setSelectedQuote] = useState<string | null>(null);
+  const [selectionPopup, setSelectionPopup] = useState<SelectionPopup | null>(
+    null,
+  );
   const [draft, setDraft] = useState(block.content);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!selectionPopup) return;
+    const onSelectionChange = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !containerRef.current) {
+        setSelectionPopup(null);
+        return;
+      }
+      if (!sel.anchorNode || !containerRef.current.contains(sel.anchorNode)) {
+        setSelectionPopup(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectionPopup(null);
+    };
+    const onScroll = () => setSelectionPopup(null);
+    document.addEventListener("selectionchange", onSelectionChange);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      document.removeEventListener("selectionchange", onSelectionChange);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [selectionPopup]);
 
   if (editMode && onSaveContent) {
     return (
@@ -77,21 +115,31 @@ export function MarkdownBlock({
 
   function captureSelection() {
     const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !containerRef.current) {
-      setSelectedQuote(null);
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !containerRef.current) {
+      setSelectionPopup(null);
       return;
     }
     const anchorNode = sel.anchorNode;
     if (!anchorNode || !containerRef.current.contains(anchorNode)) {
-      setSelectedQuote(null);
+      setSelectionPopup(null);
       return;
     }
     const text = sel.toString().trim();
-    if (text.length >= 2) {
-      setSelectedQuote(text.slice(0, 500));
-    } else {
-      setSelectedQuote(null);
+    if (text.length < 2) {
+      setSelectionPopup(null);
+      return;
     }
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      setSelectionPopup(null);
+      return;
+    }
+    setSelectionPopup({
+      quote: text.slice(0, 500),
+      x: rect.left + rect.width / 2,
+      yTop: rect.top,
+      yBottom: rect.bottom,
+    });
   }
 
   return (
@@ -117,21 +165,39 @@ export function MarkdownBlock({
           onKeyUp={captureSelection}
           className={`relative text-sm ${TONE_CLASSES[block.tone ?? "default"]}`}
         >
-          {selectedQuote && (
-            <div className="mb-2 flex items-center justify-between gap-2 rounded-md border border-primary/40 bg-primary/5 px-2 py-1 text-xs">
-              <span className="truncate text-muted-foreground">
-                “{selectedQuote.slice(0, 80)}
-                {selectedQuote.length > 80 ? "…" : ""}”
-              </span>
+          {selectionPopup && (
+            <div
+              style={{
+                position: "fixed",
+                left: Math.max(
+                  12,
+                  Math.min(
+                    (typeof window !== "undefined" ? window.innerWidth : 1200) - 180,
+                    selectionPopup.x - 72,
+                  ),
+                ),
+                top:
+                  selectionPopup.yTop >= 48
+                    ? selectionPopup.yTop - 38
+                    : selectionPopup.yBottom + 8,
+                zIndex: 45,
+              }}
+              className="flex items-center gap-1.5 rounded-md border border-primary/50 bg-card px-1.5 py-1 text-xs shadow-lg"
+            >
               <Button
                 type="button"
                 size="sm"
                 variant="secondary"
                 className="h-6 shrink-0 gap-1 px-2 text-[11px]"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
-                  onAnnotate({ kind: "quote", quote: selectedQuote });
-                  setSelectedQuote(null);
+                  const popup = selectionPopup;
+                  setSelectionPopup(null);
                   window.getSelection()?.removeAllRanges();
+                  onAnnotate(
+                    { kind: "quote", quote: popup.quote },
+                    { x: popup.x, y: popup.yBottom },
+                  );
                 }}
               >
                 <Icon name="MessageSquarePlus" className="size-3" />

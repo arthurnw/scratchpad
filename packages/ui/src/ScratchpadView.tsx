@@ -1174,7 +1174,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             void handleSelectVariant(block.id, selectedId),
           onUpdateHtmlState: (state) => void handleUpdateHtmlState(block.id, state),
           onProposeToChat: (text) => handleInsertToComposer(text),
-          onAnnotate: (anchor) => openComposer(block.id, anchor),
+          onAnnotate: (anchor, point) => openComposer(block.id, anchor, point),
           onAnnotateBlock: hasInternalNoteButton
             ? () => openComposer(block.id, { kind: "block" })
             : undefined,
@@ -2394,7 +2394,10 @@ function renderBlockBody(
     onSelectVariant: (selectedId: string | null) => void;
     onUpdateHtmlState: (state: Record<string, unknown>) => void;
     onProposeToChat: (text: string) => void;
-    onAnnotate: (anchor: AnnotationAnchor) => void;
+    onAnnotate: (
+    anchor: AnnotationAnchor,
+    point?: { x: number; y: number },
+  ) => void;
     onAnnotateBlock?: () => void;
   },
 ) {

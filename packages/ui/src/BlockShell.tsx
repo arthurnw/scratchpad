@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "./primitives.tsx";
 import { Icon } from "./primitives.tsx";
 import { blockLabel } from "@arthurnw/scratchpad-core/format";
@@ -58,17 +58,67 @@ export function BlockShell({
   children,
 }: BlockShellProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
+  const [popoverPos, setPopoverPos] = useState<{ left: number; top: number } | null>(
+    null,
+  );
+  const badgeRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   const unresolvedCount = annotations.filter((a) => !a.resolved).length;
   const scopeLabel = blockLabel(block, block.id);
 
+  function computePopoverPos(): { left: number; top: number } {
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
+    const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+    const width = Math.min(340, vw - 24);
+    const rect = badgeRef.current?.getBoundingClientRect();
+    if (!rect) {
+      return { left: Math.max(12, vw - width - 16), top: 64 };
+    }
+    const left = Math.max(12, Math.min(vw - width - 12, rect.left));
+    const preferredTop = rect.bottom + 6;
+    const top =
+      preferredTop + 260 > vh && rect.top > 280
+        ? Math.max(12, rect.top - 260)
+        : Math.max(12, preferredTop);
+    return { left, top };
+  }
+
+  useEffect(() => {
+    if (!popoverOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        popoverRef.current?.contains(target) ||
+        badgeRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setPopoverOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPopoverOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [popoverOpen]);
+
   const badgeButton =
     unresolvedCount > 0 ? (
       <button
+        ref={badgeRef}
         type="button"
         onClick={() => {
           if (annotationMode === "popover") {
-            setPopoverOpen((v) => !v);
+            setPopoverOpen((v) => {
+              const next = !v;
+              if (next) setPopoverPos(computePopoverPos());
+              return next;
+            });
           } else if (annotationMode === "sidebar") {
             onOpenSidebar?.();
           }
@@ -89,29 +139,37 @@ export function BlockShell({
 
   const popoverOverlay =
     annotationMode === "popover" && popoverOpen ? (
-      <div className="relative z-20 mt-1.5">
-        <div className="rounded-lg border border-border bg-card shadow-lg">
-          <div className="flex items-center justify-between border-b border-border/50 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-            <span>Notes on {scopeLabel}</span>
-            <button
-              type="button"
-              onClick={() => setPopoverOpen(false)}
-              className="hover:text-foreground"
-            >
-              <Icon name="X" className="size-3" />
-            </button>
-          </div>
-          <div className="p-2">
-            <AnnotationThread
-              threadId={threadId}
-              scopeLabel={scopeLabel}
-              annotations={annotations}
-              showResolved={showResolved}
-              onResolve={onResolveAnnotation}
-              onDelete={onDeleteAnnotation}
-              onReply={onReplyAnnotation}
-            />
-          </div>
+      <div
+        ref={popoverRef}
+        style={{
+          position: "fixed",
+          left: popoverPos?.left ?? 16,
+          top: popoverPos?.top ?? 64,
+          zIndex: 45,
+        }}
+        className="w-[340px] max-w-[calc(100vw-24px)] rounded-lg border border-border bg-card text-card-foreground shadow-xl"
+      >
+        <div className="flex items-center justify-between border-b border-border/50 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
+          <span className="truncate">Notes on {scopeLabel}</span>
+          <button
+            type="button"
+            onClick={() => setPopoverOpen(false)}
+            className="rounded p-0.5 hover:bg-muted hover:text-foreground"
+            aria-label="Close notes popover"
+          >
+            <Icon name="X" className="size-3" />
+          </button>
+        </div>
+        <div className="max-h-[60vh] overflow-y-auto p-2">
+          <AnnotationThread
+            threadId={threadId}
+            scopeLabel={scopeLabel}
+            annotations={annotations}
+            showResolved={showResolved}
+            onResolve={onResolveAnnotation}
+            onDelete={onDeleteAnnotation}
+            onReply={onReplyAnnotation}
+          />
         </div>
       </div>
     ) : null;
@@ -253,7 +311,7 @@ export function BlockShell({
 
       <div className={flushBody ? "" : "p-3"}>{children}</div>
 
-      {popoverOverlay && <div className="px-3 pb-2">{popoverOverlay}</div>}
+      {popoverOverlay}
 
       {annotationMode === "inline" && (
         <div className="px-3 pb-2">
