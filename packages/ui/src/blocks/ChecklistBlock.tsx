@@ -19,29 +19,57 @@ const NEXT_STATUS: Record<ChecklistStatus, ChecklistStatus> = {
 
 const STATUS_META: Record<
   ChecklistStatus,
-  { icon: string; label: string; className: string }
+  { label: string; className: string }
 > = {
   todo: {
-    icon: "Circle",
     label: "To do",
     className: "text-muted-foreground",
   },
   in_progress: {
-    icon: "Clock",
     label: "In progress",
     className: "text-primary",
   },
   done: {
-    icon: "CheckCircle2",
     label: "Done",
     className: "text-emerald-600 dark:text-emerald-400",
   },
   blocked: {
-    icon: "AlertCircle",
     label: "Blocked",
     className: "text-destructive",
   },
 };
+
+function StatusIcon({ status }: { status: ChecklistStatus }) {
+  if (status === "done") {
+    return (
+      <svg viewBox="0 0 20 20" fill="none" className="size-4" aria-hidden="true">
+        <circle cx="10" cy="10" r="8" fill="currentColor" fillOpacity="0.15" stroke="currentColor" strokeWidth="1.6" />
+        <path d="M6.5 10.2 8.8 12.5 13.5 7.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (status === "in_progress") {
+    return (
+      <svg viewBox="0 0 20 20" fill="none" className="size-4" aria-hidden="true">
+        <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.6" />
+        <path d="M10 6v4l2.5 1.8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (status === "blocked") {
+    return (
+      <svg viewBox="0 0 20 20" fill="none" className="size-4" aria-hidden="true">
+        <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.6" />
+        <path d="M10 6.5v4.2M10 13.4h.01" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 20 20" fill="none" className="size-4" aria-hidden="true">
+      <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.6" />
+    </svg>
+  );
+}
 
 interface ChecklistBlockProps {
   block: ChecklistBlockData;
@@ -155,7 +183,7 @@ export function ChecklistBlock({
                 title={`${meta.label} — click to mark ${NEXT_STATUS[item.status]}`}
                 onClick={() => onToggleItem(item.id, NEXT_STATUS[item.status])}
               >
-                <Icon name={meta.icon} className="size-4" />
+                <StatusIcon status={item.status} />
               </button>
               <div className="min-w-0 flex-1 space-y-0.5">
                 {editMode && editingId === item.id && onEditChecklist ? (

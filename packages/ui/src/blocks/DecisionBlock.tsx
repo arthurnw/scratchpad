@@ -134,12 +134,26 @@ export function DecisionBlock({
                     })
                   }
                 >
-                  <Icon
-                    name={isSelected ? "CheckCircle2" : "Circle"}
-                    className={`mt-0.5 size-4 shrink-0 ${
-                      isSelected ? "text-primary" : "text-muted-foreground"
-                    }`}
-                  />
+                  {isSelected ? (
+                    <svg
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      className="mt-0.5 size-4 shrink-0 text-primary"
+                      aria-hidden="true"
+                    >
+                      <circle cx="10" cy="10" r="8" fill="currentColor" fillOpacity="0.15" stroke="currentColor" strokeWidth="1.6" />
+                      <path d="M6.5 10.2 8.8 12.5 13.5 7.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  ) : (
+                    <svg
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    >
+                      <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.6" />
+                    </svg>
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-sm font-medium text-foreground">
