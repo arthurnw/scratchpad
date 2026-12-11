@@ -362,6 +362,63 @@ describe("ScratchpadStore", () => {
     assert.ok(summarizeDocumentForAgent(removed).includes("Canonical Tasks (1/1 done)"));
   });
 
+  it("updates annotation and reply bodies and images", () => {
+    const store = createStore();
+    store.setDoc("thr_edit_notes", {
+      blocks: [{ id: "m1", type: "markdown", content: "hi" }],
+    });
+    const addedDoc = store.addAnnotation("thr_edit_notes", {
+      blockId: "m1",
+      body: "Original note",
+      images: ["note_a.png"],
+    });
+    const noteId = addedDoc.annotations[0].id;
+    store.markAgentRead("thr_edit_notes");
+
+    const editedDoc = store.updateAnnotation("thr_edit_notes", noteId, {
+      body: "Updated note",
+      images: [],
+    });
+    const edited = editedDoc.annotations[0];
+    assert.equal(edited.body, "Updated note");
+    assert.equal(edited.images, undefined);
+    assert.ok(edited.updatedAt);
+    assert.equal(editedDoc.userMutatedSinceAgentRead, true);
+
+    const repliedDoc = store.replyToAnnotation("thr_edit_notes", noteId, {
+      body: "Initial reply",
+      author: "user",
+    });
+    const replyId = repliedDoc.annotations[0].replies[0].id;
+
+    const editedReplyDoc = store.updateAnnotationReply(
+      "thr_edit_notes",
+      noteId,
+      replyId,
+      { body: "Edited reply", images: ["rep_1.png"] },
+    );
+    const editedReply = editedReplyDoc.annotations[0].replies[0];
+    assert.equal(editedReply.body, "Edited reply");
+    assert.deepEqual(editedReply.images, ["rep_1.png"]);
+    assert.ok(editedReply.updatedAt);
+
+    assert.throws(
+      () => store.updateAnnotation("thr_edit_notes", "missing", { body: "x" }),
+      /not found/,
+    );
+    assert.throws(
+      () => store.updateAnnotation("thr_edit_notes", noteId, { body: "   " }),
+      /cannot be empty/,
+    );
+    assert.throws(
+      () =>
+        store.updateAnnotationReply("thr_edit_notes", noteId, "missing", {
+          body: "x",
+        }),
+      /not found/,
+    );
+  });
+
   it("deletes scratchpad on clear", () => {
     const store = createStore();
     store.setDoc("thr_3", {

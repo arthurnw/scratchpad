@@ -956,6 +956,51 @@ export function createHttpApp(
     return c.json(doc);
   });
 
+  app.patch("/api/doc/:id/annotations/:noteId", async (c) => {
+    const id = c.req.param("id");
+    const noteId = c.req.param("noteId");
+    const body = z
+      .object({
+        body: z.string().trim().min(1).max(4000).optional(),
+        images: z.array(z.string().max(300)).max(4).optional(),
+      })
+      .parse(await c.req.json());
+    if (body.body === undefined && body.images === undefined) {
+      return c.json({ error: "Provide body and/or images to update" }, 400);
+    }
+    try {
+      const doc = ctx.store.updateAnnotation(id, noteId, body);
+      emit(id, doc.revision, "user");
+      return c.json(doc);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Annotation not found";
+      return c.text(msg, msg.includes("not found") ? 404 : 400);
+    }
+  });
+
+  app.patch("/api/doc/:id/annotations/:noteId/replies/:replyId", async (c) => {
+    const id = c.req.param("id");
+    const noteId = c.req.param("noteId");
+    const replyId = c.req.param("replyId");
+    const body = z
+      .object({
+        body: z.string().trim().min(1).max(4000).optional(),
+        images: z.array(z.string().max(300)).max(4).optional(),
+      })
+      .parse(await c.req.json());
+    if (body.body === undefined && body.images === undefined) {
+      return c.json({ error: "Provide body and/or images to update" }, 400);
+    }
+    try {
+      const doc = ctx.store.updateAnnotationReply(id, noteId, replyId, body);
+      emit(id, doc.revision, "user");
+      return c.json(doc);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Reply not found";
+      return c.text(msg, msg.includes("not found") ? 404 : 400);
+    }
+  });
+
   app.post("/api/doc/:id/annotations/:noteId/resolve", async (c) => {
     const id = c.req.param("id");
     const noteId = c.req.param("noteId");

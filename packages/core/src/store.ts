@@ -2047,6 +2047,122 @@ export class ScratchpadStore {
     });
   }
 
+  updateAnnotation(
+    threadId: string,
+    annotationId: string,
+    input: {
+      body?: string;
+      images?: string[];
+    },
+    byAgent = false,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    const trimmedBody =
+      input.body !== undefined ? input.body.trim() : undefined;
+    if (trimmedBody !== undefined && !trimmedBody) {
+      throw new Error("Annotation body cannot be empty");
+    }
+
+    const now = new Date().toISOString();
+    let found = false;
+    const annotations = existing.annotations.map((a) => {
+      if (a.id !== annotationId) return a;
+      found = true;
+      const next: ScratchpadAnnotation = {
+        ...a,
+        ...(trimmedBody !== undefined ? { body: trimmedBody } : {}),
+        updatedAt: now,
+      };
+      if (input.images !== undefined) {
+        if (input.images.length > 0) {
+          next.images = input.images;
+        } else {
+          delete next.images;
+        }
+      }
+      return next;
+    });
+
+    if (!found) {
+      throw new Error(`Annotation "${annotationId}" not found`);
+    }
+
+    return this.save({
+      ...existing,
+      annotations,
+      revision: existing.revision + 1,
+      updatedAt: now,
+      userMutatedSinceAgentRead: byAgent
+        ? existing.userMutatedSinceAgentRead
+        : true,
+    });
+  }
+
+  updateAnnotationReply(
+    threadId: string,
+    annotationId: string,
+    replyId: string,
+    input: {
+      body?: string;
+      images?: string[];
+    },
+    byAgent = false,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    const trimmedBody =
+      input.body !== undefined ? input.body.trim() : undefined;
+    if (trimmedBody !== undefined && !trimmedBody) {
+      throw new Error("Reply body cannot be empty");
+    }
+
+    const now = new Date().toISOString();
+    let foundNote = false;
+    let foundReply = false;
+    const annotations = existing.annotations.map((a) => {
+      if (a.id !== annotationId) return a;
+      foundNote = true;
+      const replies = (a.replies ?? []).map((r) => {
+        if (r.id !== replyId) return r;
+        foundReply = true;
+        const next = {
+          ...r,
+          ...(trimmedBody !== undefined ? { body: trimmedBody } : {}),
+          updatedAt: now,
+        };
+        if (input.images !== undefined) {
+          if (input.images.length > 0) {
+            next.images = input.images;
+          } else {
+            delete next.images;
+          }
+        }
+        return next;
+      });
+      return { ...a, replies };
+    });
+
+    if (!foundNote) {
+      throw new Error(`Annotation "${annotationId}" not found`);
+    }
+    if (!foundReply) {
+      throw new Error(`Reply "${replyId}" not found`);
+    }
+
+    return this.save({
+      ...existing,
+      annotations,
+      revision: existing.revision + 1,
+      updatedAt: now,
+      userMutatedSinceAgentRead: byAgent
+        ? existing.userMutatedSinceAgentRead
+        : true,
+    });
+  }
+
   replyToAnnotation(
     threadId: string,
     annotationId: string,

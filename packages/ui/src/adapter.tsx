@@ -112,6 +112,17 @@ export interface ScratchpadTransport {
     anchor?: AnnotationAnchor,
     images?: string[],
   ): Promise<ScratchpadDocument>;
+  updateAnnotation?(
+    sessionId: string,
+    annotationId: string,
+    patch: { body?: string; images?: string[] },
+  ): Promise<ScratchpadDocument>;
+  updateAnnotationReply?(
+    sessionId: string,
+    annotationId: string,
+    replyId: string,
+    patch: { body?: string; images?: string[] },
+  ): Promise<ScratchpadDocument>;
   resolveAnnotation(
     sessionId: string,
     annotationId: string,

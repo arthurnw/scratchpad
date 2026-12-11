@@ -101,6 +101,16 @@ function createHttpTransport(): ScratchpadTransport {
         method: "POST",
         body: JSON.stringify({ blockId, body, anchor, images }),
       }),
+    updateAnnotation: (id, annotationId, patch) =>
+      apiJson(
+        `/api/doc/${encodeURIComponent(id)}/annotations/${encodeURIComponent(annotationId)}`,
+        { method: "PATCH", body: JSON.stringify(patch) },
+      ),
+    updateAnnotationReply: (id, annotationId, replyId, patch) =>
+      apiJson(
+        `/api/doc/${encodeURIComponent(id)}/annotations/${encodeURIComponent(annotationId)}/replies/${encodeURIComponent(replyId)}`,
+        { method: "PATCH", body: JSON.stringify(patch) },
+      ),
     resolveAnnotation: (id, annotationId, resolved) =>
       apiJson(
         `/api/doc/${encodeURIComponent(id)}/annotations/${encodeURIComponent(annotationId)}/resolve`,

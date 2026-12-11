@@ -822,6 +822,43 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
     }
   }
 
+  async function handleEditAnnotation(
+    annotationId: string,
+    body: string,
+    images?: string[],
+  ) {
+    if (!transport.updateAnnotation) return;
+    try {
+      const next = await transport.updateAnnotation(threadId, annotationId, {
+        body,
+        images,
+      });
+      setDoc(next);
+    } catch (error) {
+      onToastError("Could not update note", error);
+    }
+  }
+
+  async function handleEditAnnotationReply(
+    annotationId: string,
+    replyId: string,
+    body: string,
+    images?: string[],
+  ) {
+    if (!transport.updateAnnotationReply) return;
+    try {
+      const next = await transport.updateAnnotationReply(
+        threadId,
+        annotationId,
+        replyId,
+        { body, images },
+      );
+      setDoc(next);
+    } catch (error) {
+      onToastError("Could not update reply", error);
+    }
+  }
+
   async function handleDeleteAnnotation(annotationId: string) {
     try {
       const next = await transport.deleteAnnotation(threadId, annotationId);
@@ -1162,6 +1199,17 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
         onDeleteAnnotation={(id) => void handleDeleteAnnotation(id)}
         onReplyAnnotation={(id, body, images) =>
           handleReplyAnnotation(id, body, images)
+        }
+        onEditAnnotation={
+          transport.updateAnnotation
+            ? (id, body, images) => handleEditAnnotation(id, body, images)
+            : undefined
+        }
+        onEditReply={
+          transport.updateAnnotationReply
+            ? (id, replyId, body, images) =>
+                handleEditAnnotationReply(id, replyId, body, images)
+            : undefined
         }
       >
         {renderBlockBody(projectBlockWithTasks(block, doc!.tasks ?? []), {
@@ -2125,6 +2173,18 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                       onReply={(id, body, images) =>
                         handleReplyAnnotation(id, body, images)
                       }
+                      onEdit={
+                        transport.updateAnnotation
+                          ? (id, body, images) =>
+                              handleEditAnnotation(id, body, images)
+                          : undefined
+                      }
+                      onEditReply={
+                        transport.updateAnnotationReply
+                          ? (id, replyId, body, images) =>
+                              handleEditAnnotationReply(id, replyId, body, images)
+                          : undefined
+                      }
                     />
                   </div>
                 </section>
@@ -2153,6 +2213,18 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                       void handleResolveAnnotation(id, resolved)
                     }
                     onDelete={(id) => void handleDeleteAnnotation(id)}
+                    onEdit={
+                      transport.updateAnnotation
+                        ? (id, body, images) =>
+                            handleEditAnnotation(id, body, images)
+                        : undefined
+                    }
+                    onEditReply={
+                      transport.updateAnnotationReply
+                        ? (id, replyId, body, images) =>
+                            handleEditAnnotationReply(id, replyId, body, images)
+                        : undefined
+                    }
                   />
                 </div>
               </section>
@@ -2188,6 +2260,18 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                       void handleResolveAnnotation(id, resolved)
                     }
                     onDelete={(id) => void handleDeleteAnnotation(id)}
+                    onEdit={
+                      transport.updateAnnotation
+                        ? (id, body, images) =>
+                            handleEditAnnotation(id, body, images)
+                        : undefined
+                    }
+                    onEditReply={
+                      transport.updateAnnotationReply
+                        ? (id, replyId, body, images) =>
+                            handleEditAnnotationReply(id, replyId, body, images)
+                        : undefined
+                    }
                   />
                 </div>
               </section>
@@ -2218,6 +2302,17 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             onDelete={(id) => void handleDeleteAnnotation(id)}
             onReply={(id, body, images) =>
               handleReplyAnnotation(id, body, images)
+            }
+            onEdit={
+              transport.updateAnnotation
+                ? (id, body, images) => handleEditAnnotation(id, body, images)
+                : undefined
+            }
+            onEditReply={
+              transport.updateAnnotationReply
+                ? (id, replyId, body, images) =>
+                    handleEditAnnotationReply(id, replyId, body, images)
+                : undefined
             }
             onAddDocumentNote={(point) =>
               openComposer("__canvas__", { kind: "block" }, point)

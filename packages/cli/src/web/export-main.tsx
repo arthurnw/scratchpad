@@ -294,6 +294,46 @@ function createInMemoryTransport(
       ];
       return touch();
     },
+    updateAnnotation: async (_id, annotationId, patch) => {
+      const now = new Date().toISOString();
+      doc.annotations = doc.annotations.map((a) => {
+        if (a.id !== annotationId) return a;
+        const next = {
+          ...a,
+          ...(patch.body !== undefined ? { body: patch.body } : {}),
+          updatedAt: now,
+        };
+        if (patch.images !== undefined) {
+          if (patch.images.length > 0) next.images = patch.images;
+          else delete next.images;
+        }
+        return next;
+      });
+      return touch();
+    },
+    updateAnnotationReply: async (_id, annotationId, replyId, patch) => {
+      const now = new Date().toISOString();
+      doc.annotations = doc.annotations.map((a) => {
+        if (a.id !== annotationId) return a;
+        return {
+          ...a,
+          replies: (a.replies ?? []).map((r) => {
+            if (r.id !== replyId) return r;
+            const next = {
+              ...r,
+              ...(patch.body !== undefined ? { body: patch.body } : {}),
+              updatedAt: now,
+            };
+            if (patch.images !== undefined) {
+              if (patch.images.length > 0) next.images = patch.images;
+              else delete next.images;
+            }
+            return next;
+          }),
+        };
+      });
+      return touch();
+    },
     resolveAnnotation: async (_id, annotationId, resolved) => {
       doc.annotations = doc.annotations.map((a) =>
         a.id === annotationId ? { ...a, resolved } : a,

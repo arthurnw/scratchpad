@@ -97,10 +97,26 @@ describe("Scratchpad CLI ergonomics", () => {
         ["note", "add", "Check layout spacing", "--quote", "Intro", "-q"],
         env,
       ).trim();
+      const editedNote = JSON.parse(
+        runCli(["note", "edit", noteId, "Check header spacing", "--json"], env),
+      );
+      assert.equal(editedNote.body, "Check header spacing");
+      assert.ok(editedNote.updatedAt);
       runCli(["note", "reply", noteId, "Looks clean now", "--resolve"], env);
-      const note = JSON.parse(runCli(["note", "get", noteId, "--json"], env));
-      assert.equal(note.resolved, true);
-      assert.equal(note.replies.length, 1);
+      const noteBeforeReplyEdit = JSON.parse(
+        runCli(["note", "get", noteId, "--json"], env),
+      );
+      assert.equal(noteBeforeReplyEdit.resolved, true);
+      assert.equal(noteBeforeReplyEdit.replies.length, 1);
+      const replyId = noteBeforeReplyEdit.replies[0].id;
+      const note = JSON.parse(
+        runCli(
+          ["note", "edit", noteId, "Confirmed clean now", "--reply", replyId, "--json"],
+          env,
+        ),
+      );
+      assert.equal(note.replies[0].body, "Confirmed clean now");
+      assert.ok(note.replies[0].updatedAt);
 
       // Prefs read/write (~/.config/scratchpad/prefs.json)
       const prefs = JSON.parse(
@@ -227,6 +243,55 @@ describe("Scratchpad HTTP REST API", () => {
       const tasks = await tList.json();
       assert.equal(tasks.length, 1);
       assert.equal(tasks[0].id, "t1");
+
+      // Annotation add + patch + reply + reply patch
+      const nAdd = await app.request("/api/doc/s1/annotations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ blockId: "m1", body: "Initial comment" }),
+      });
+      assert.equal(nAdd.status, 200);
+      const nDoc = await nAdd.json();
+      const apiNoteId = nDoc.annotations[0].id;
+
+      const nPatch = await app.request(`/api/doc/s1/annotations/${apiNoteId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body: "Edited comment" }),
+      });
+      assert.equal(nPatch.status, 200);
+      const nPatchedDoc = await nPatch.json();
+      assert.equal(nPatchedDoc.annotations[0].body, "Edited comment");
+      assert.ok(nPatchedDoc.annotations[0].updatedAt);
+
+      const rAdd = await app.request(`/api/doc/s1/annotations/${apiNoteId}/reply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body: "Initial reply" }),
+      });
+      assert.equal(rAdd.status, 200);
+      const rDoc = await rAdd.json();
+      const apiReplyId = rDoc.annotations[0].replies[0].id;
+
+      const rPatch = await app.request(
+        `/api/doc/s1/annotations/${apiNoteId}/replies/${apiReplyId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ body: "Edited reply" }),
+        },
+      );
+      assert.equal(rPatch.status, 200);
+      const rPatchedDoc = await rPatch.json();
+      assert.equal(rPatchedDoc.annotations[0].replies[0].body, "Edited reply");
+      assert.ok(rPatchedDoc.annotations[0].replies[0].updatedAt);
+
+      const missingPatch = await app.request("/api/doc/s1/annotations/does-not-exist", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body: "x" }),
+      });
+      assert.equal(missingPatch.status, 404);
 
       // Export HTML endpoint
       const expRes = await app.request("/api/doc/s1/export");

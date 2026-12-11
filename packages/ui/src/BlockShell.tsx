@@ -29,6 +29,17 @@ interface BlockShellProps {
     body: string,
     images?: string[],
   ) => Promise<void>;
+  onEditAnnotation?: (
+    annotationId: string,
+    body: string,
+    images?: string[],
+  ) => Promise<void>;
+  onEditReply?: (
+    annotationId: string,
+    replyId: string,
+    body: string,
+    images?: string[],
+  ) => Promise<void>;
   headerActions?: ReactNode;
   flushBody?: boolean;
   variant?: "card" | "compact";
@@ -50,6 +61,8 @@ export function BlockShell({
   onResolveAnnotation,
   onDeleteAnnotation,
   onReplyAnnotation,
+  onEditAnnotation,
+  onEditReply,
   headerActions,
   flushBody = false,
   variant = "card",
@@ -169,6 +182,8 @@ export function BlockShell({
             onResolve={onResolveAnnotation}
             onDelete={onDeleteAnnotation}
             onReply={onReplyAnnotation}
+            onEdit={onEditAnnotation}
+            onEditReply={onEditReply}
           />
         </div>
       </div>
@@ -262,6 +277,8 @@ export function BlockShell({
             onResolve={onResolveAnnotation}
             onDelete={onDeleteAnnotation}
             onReply={onReplyAnnotation}
+            onEdit={onEditAnnotation}
+            onEditReply={onEditReply}
           />
         )}
       </section>
@@ -323,6 +340,8 @@ export function BlockShell({
             onResolve={onResolveAnnotation}
             onDelete={onDeleteAnnotation}
             onReply={onReplyAnnotation}
+            onEdit={onEditAnnotation}
+            onEditReply={onEditReply}
           />
         </div>
       )}

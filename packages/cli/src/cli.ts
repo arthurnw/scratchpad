@@ -144,7 +144,7 @@ Core commands:
   session   ls | show | meta | mode | grant | revoke | request | requests | approve | deny | clear | rm
   block     ls | get | set | rm              Inspect or mutate individual blocks
   task      ls | get | add | update | done | rm | reorder   Manage canonical tasks
-  note      ls | get | add | reply | resolve | reopen | rm  Manage comment threads
+  note      ls | get | add | edit | reply | resolve | reopen | rm  Manage comment threads
   layout    get | set                        Read or replace HTML/CSS layout
   edits     ls | clear                       Inspect or clear pending user edits
   history   ls | restore                     Browse or restore prior revisions
@@ -851,6 +851,7 @@ try {
   scratchpad note ls [-s SESSION] [--status open|done|all] [--block ID] [--author user|agent] [--json] [-q]
   scratchpad note get <NOTE_ID> [-s SESSION] [--json]
   scratchpad note add <BODY> [-s SESSION] [--block __canvas__] [--quote TEXT] [--author agent|user] [--json] [-q]
+  scratchpad note edit <NOTE_ID> <BODY> [-s SESSION] [--reply <REPLY_ID>] [--json]
   scratchpad note reply <NOTE_ID> <BODY> [-s SESSION] [--resolve] [--author agent|user] [--json]
   scratchpad note resolve <NOTE_ID> [-s SESSION] [--reply TEXT]
   scratchpad note reopen <NOTE_ID> [-s SESSION]
@@ -910,6 +911,25 @@ try {
         if (asJson) printJson(added);
         else if (quiet) console.log(added.id);
         else console.log(`Added note ${added.id}.`);
+        break;
+      }
+      if (sub === "edit") {
+        const noteId = args[0];
+        const body = args.slice(1).join(" ").trim() || strFlag(parsed, "body");
+        const replyId = strFlag(parsed, "reply");
+        if (!noteId || !body) {
+          fail(
+            "Usage: scratchpad note edit <NOTE_ID> <BODY> [--reply <REPLY_ID>]",
+          );
+        }
+        const updated = replyId
+          ? ctx.store.updateAnnotationReply(sessionId, noteId, replyId, { body })
+          : ctx.store.updateAnnotation(sessionId, noteId, { body });
+        const note = updated.annotations.find((a) => a.id === noteId);
+        if (asJson) printJson(note);
+        else if (quiet) console.log(replyId ?? noteId);
+        else if (replyId) console.log(`Updated reply ${replyId} on ${noteId}.`);
+        else console.log(`Updated note ${noteId}.`);
         break;
       }
       if (sub === "reply") {
