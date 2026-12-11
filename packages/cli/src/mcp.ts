@@ -36,10 +36,20 @@ export async function runMcpServer(opts?: {
     uiUrl = `http://127.0.0.1:${opts?.port ?? 4319}/?session=${encodeURIComponent(defaultSession)}`;
   }
 
-  const server = new McpServer({
-    name: "scratchpad",
-    version: "0.1.0",
-  });
+  const prefs = ctx.prefs.get();
+  const instructions =
+    ctx.store.getAmbientHint(defaultSession, {
+      proactive: prefs.proactiveAgent,
+      pageSplitThreshold: prefs.pageSplitThreshold,
+    }) ?? undefined;
+
+  const server = new McpServer(
+    {
+      name: "scratchpad",
+      version: "0.1.0",
+    },
+    instructions ? { instructions } : undefined,
+  );
 
   server.tool(
     "scratchpad_set",
