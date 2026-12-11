@@ -176,7 +176,7 @@ function ChoiceQuestionCard({
   return (
     <div
       data-scratchpad-anchor={anchorKey(questionAnchor)}
-      className={`group/q rounded-lg border p-3 transition-colors ${
+      className={`group/q rounded-lg border p-3.5 transition-colors ${
         isHighlighted
           ? "border-primary bg-primary/10 ring-1 ring-primary/40"
           : hasNotes
@@ -186,7 +186,7 @@ function ChoiceQuestionCard({
               : "border-border/80 bg-card/60"
       }`}
     >
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-sm font-medium text-foreground">
@@ -202,17 +202,6 @@ function ChoiceQuestionCard({
                 Multi-select
               </span>
             )}
-            {showStatusPill && (
-              <span
-                className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                  answered
-                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                    : "bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                }`}
-              >
-                {answered ? "Picked" : "Needs pick"}
-              </span>
-            )}
           </div>
           {question.detail && (
             <p className="text-xs leading-relaxed text-muted-foreground">
@@ -221,7 +210,18 @@ function ChoiceQuestionCard({
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
+          {showStatusPill && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-medium whitespace-nowrap ${
+                answered
+                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                  : "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+              }`}
+            >
+              {answered ? "Picked" : "Needs pick"}
+            </span>
+          )}
           <AnchorNotePin blockId={blockId} anchor={questionAnchor} />
           <Button
             type="button"
@@ -237,7 +237,7 @@ function ChoiceQuestionCard({
       </div>
 
       <div
-        className="mt-2.5 space-y-1.5"
+        className="mt-3 space-y-1.5"
         role={question.multiSelect ? "group" : "radiogroup"}
         aria-label={question.question}
       >
@@ -252,7 +252,7 @@ function ChoiceQuestionCard({
               role={question.multiSelect ? "checkbox" : "radio"}
               aria-checked={isSelected}
               onClick={() => handleOptionClick(opt)}
-              className={`flex w-full cursor-pointer items-start gap-2.5 rounded-md border px-2.5 py-2 text-left transition-colors ${
+              className={`flex w-full cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 text-left transition-colors ${
                 isSelected
                   ? "border-primary bg-primary/[0.08] text-foreground"
                   : `border-border/60 bg-background/60 text-foreground hover:border-border hover:bg-muted/40 ${toneRing}`
@@ -285,7 +285,7 @@ function ChoiceQuestionCard({
 
         {question.allowOther !== false && (
           <div
-            className={`rounded-md border px-2.5 py-2 transition-colors ${
+            className={`rounded-md border px-3 py-2 transition-colors ${
               hasOtherValue
                 ? "border-primary bg-primary/[0.08]"
                 : otherOpen
