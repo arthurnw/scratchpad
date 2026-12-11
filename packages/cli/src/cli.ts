@@ -285,7 +285,7 @@ try {
     case "session": {
       if (wantHelp || !sub) {
         console.log(`Usage:
-  scratchpad session ls [--owner ID] [--agent NAME] [--tag TAG] [--mode read-only|private|open] [--json] [-q]
+  scratchpad session ls [--search Q] [--owner ID] [--agent NAME] [--workspace SUBSTR] [--tag TAG] [--mode read-only|private|open] [--json] [-q]
   scratchpad session show [SESSION] [-s SESSION] [--json]
   scratchpad session meta [SESSION] [--mode MODE] [--owner ID] [--agent NAME] [--workspace DIR] [--tag TAG]... [--json]
   scratchpad session mode <read-only|private|open> [-s SESSION] [--json]
@@ -305,8 +305,10 @@ try {
           caller: callerId,
           owner: strFlag(parsed, "owner"),
           agent: strFlag(parsed, "agent"),
+          workspace: strFlag(parsed, "workspace"),
           tag: strFlag(parsed, "tag"),
           accessMode: modeFilter ? SessionAccessModeSchema.parse(modeFilter) : undefined,
+          search: strFlag(parsed, "search"),
         });
         if (asJson) printJson(list);
         else if (quiet) {

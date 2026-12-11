@@ -328,8 +328,10 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
         isHuman: reqCaller.isHuman,
         owner: c.req.query("owner") || undefined,
         agent: c.req.query("agent") || undefined,
+        workspace: c.req.query("workspace") || undefined,
         tag: c.req.query("tag") || undefined,
         accessMode,
+        search: c.req.query("search") || c.req.query("q") || undefined,
       }),
     );
   });

@@ -103,8 +103,95 @@ export interface ListSessionsOptions {
   isHuman?: boolean;
   owner?: string;
   agent?: string;
+  workspace?: string;
   tag?: string;
   accessMode?: SessionAccessMode;
+  search?: string;
+}
+
+function collectDocumentSearchText(doc: ScratchpadDocument): string {
+  const parts: string[] = [doc.title];
+  if (doc.subtitle) parts.push(doc.subtitle);
+  for (const t of doc.tasks) {
+    parts.push(t.title);
+    if (t.detail) parts.push(t.detail);
+    if (t.tag) parts.push(t.tag);
+  }
+  for (const b of doc.blocks) {
+    parts.push(b.id);
+    if (b.title) parts.push(b.title);
+    switch (b.type) {
+      case "markdown":
+        parts.push(b.content);
+        break;
+      case "diagram":
+        parts.push(b.mermaid);
+        if (b.caption) parts.push(b.caption);
+        break;
+      case "code":
+        if (b.path) parts.push(b.path);
+        if (b.content) parts.push(b.content);
+        break;
+      case "diff":
+        parts.push(b.path, b.patch);
+        break;
+      case "checklist":
+        for (const it of b.items) {
+          parts.push(it.title);
+          if (it.detail) parts.push(it.detail);
+        }
+        break;
+      case "table":
+        for (const r of b.rows) parts.push(Object.values(r).join(" "));
+        break;
+      case "metrics":
+        for (const it of b.items) parts.push(it.label, String(it.value));
+        break;
+      case "decision":
+        for (const opt of b.options) {
+          parts.push(opt.name);
+          if (opt.summary) parts.push(opt.summary);
+        }
+        break;
+      case "acceptance":
+        for (const it of b.items) {
+          parts.push(it.criterion);
+          if (it.evidence) parts.push(it.evidence);
+        }
+        break;
+      case "code_tour":
+        for (const st of b.steps) parts.push(st.title, st.note);
+        break;
+      case "variants":
+        for (const opt of b.options) {
+          parts.push(opt.label);
+          if (opt.detail) parts.push(opt.detail);
+        }
+        break;
+      case "timeline":
+        for (const ev of b.events) {
+          parts.push(ev.title);
+          if (ev.detail) parts.push(ev.detail);
+        }
+        break;
+      case "board":
+        for (const col of b.columns) {
+          parts.push(col.title);
+          for (const card of col.cards) {
+            parts.push(card.title);
+            if (card.detail) parts.push(card.detail);
+          }
+        }
+        break;
+      default:
+        break;
+    }
+  }
+  for (const a of doc.annotations) {
+    parts.push(a.body);
+    for (const r of a.replies ?? []) parts.push(r.body);
+  }
+  return parts.join("\n").toLowerCase();
 }
 
 export interface SetDocInput {
@@ -602,12 +689,32 @@ export class ScratchpadStore {
 
         if (opts?.owner && owner !== opts.owner) continue;
         if (opts?.agent && agent !== opts.agent) continue;
+        if (opts?.workspace && !(workspace ?? "").toLowerCase().includes(opts.workspace.toLowerCase())) {
+          continue;
+        }
         if (opts?.accessMode && accessMode !== opts.accessMode) continue;
         if (opts?.tag && !tags.includes(opts.tag)) continue;
 
         const canRead = this.checkAccess(d.threadId, opts?.caller, "read", {
           isHuman: opts?.isHuman,
         }).allowed;
+
+        const q = opts?.search?.trim().toLowerCase();
+        if (q) {
+          const metaHaystack = [
+            d.threadId,
+            owner ?? "",
+            agent ?? "",
+            workspace ?? "",
+            ...tags,
+          ]
+            .join("\n")
+            .toLowerCase();
+          const matchedMeta = metaHaystack.includes(q);
+          const matchedContent =
+            !matchedMeta && canRead && collectDocumentSearchText(d).includes(q);
+          if (!matchedMeta && !matchedContent) continue;
+        }
         const grants = this.listGrants(d.threadId).map((g) => ({
           grantee: g.grantee,
           access: g.access,

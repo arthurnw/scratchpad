@@ -131,7 +131,7 @@ describe("Scratchpad CLI ergonomics", () => {
       );
       runCli(["session", "meta", "owned-cli", "--tag", "demo"], ownerEnv);
       const listed = JSON.parse(
-        runCli(["session", "ls", "--tag", "demo", "--json"], otherEnv),
+        runCli(["session", "ls", "--tag", "demo", "--search", "initial", "--json"], otherEnv),
       );
       assert.equal(listed.length, 1);
       assert.equal(listed[0].id, "owned-cli");
@@ -230,8 +230,8 @@ describe("Scratchpad HTTP REST API", () => {
       assert.ok(html.includes('id="__SCRATCHPAD_SNAPSHOT__"'));
       assert.ok(html.includes("Ship API"));
 
-      // Sessions list with metadata
-      const sessRes = await app.request("/api/sessions");
+      // Sessions list with metadata & search
+      const sessRes = await app.request("/api/sessions?q=Ship%20API");
       const sessions = await sessRes.json();
       assert.equal(sessions.length, 1);
       assert.equal(sessions[0].id, "s1");

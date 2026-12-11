@@ -418,18 +418,22 @@ export async function runMcpServer(opts?: {
   // Session discovery & cross-session permissions
   server.tool(
     "scratchpad_session_list",
-    "List available Scratchpad sessions with metadata (owner, agent, workspace, accessMode, tags, counts, pending requests).",
+    "List or search Scratchpad sessions with metadata (owner, agent, workspace, accessMode, tags, counts, pending requests). Matches search across id, metadata, and readable content (title, blocks, tasks, notes).",
     {
+      search: z.string().min(1).max(200).optional(),
       owner: z.string().min(1).optional(),
       agent: z.string().min(1).optional(),
+      workspace: z.string().min(1).optional(),
       tag: z.string().min(1).optional(),
       accessMode: SessionAccessModeSchema.optional(),
     },
     async (args) => {
       const sessions = ctx.store.listSessions({
         caller: mcpCaller,
+        search: args.search,
         owner: args.owner,
         agent: args.agent,
+        workspace: args.workspace,
         tag: args.tag,
         accessMode: args.accessMode,
       });

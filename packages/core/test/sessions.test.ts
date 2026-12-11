@@ -117,4 +117,62 @@ describe("Session metadata & cross-session permissions", () => {
       db.close();
     }
   });
+
+  it("searches sessions across metadata and readable content without leaking private content", () => {
+    const { db, store } = makeStore();
+    try {
+      store.ensureSessionMeta("s-reg", {
+        owner: "claude:1",
+        agent: "claude-code",
+        workspace: "/code/data-warehouse",
+        tags: ["dbt"],
+      });
+      store.setDoc("s-reg", {
+        title: "DATA-710 consolidation",
+        tasks: [{ id: "t1", title: "Backfill dim_brands", status: "todo" }],
+        blocks: [
+          {
+            id: "m1",
+            type: "diagram",
+            mermaid: "flowchart LR\n  int[int_registry_items] --> dim",
+          },
+        ],
+      });
+
+      store.ensureSessionMeta("s-locked", {
+        owner: "claude:1",
+        accessMode: "private",
+      });
+      store.setDoc("s-locked", {
+        title: "Private Roadmap",
+        blocks: [{ id: "b1", type: "markdown", content: "secret-codename-zephyr" }],
+      });
+
+      // Readable session matches by title, task, block content, workspace
+      assert.deepEqual(
+        store.listSessions({ caller: "bb:2", search: "int_registry_items" }).map((s) => s.id),
+        ["s-reg"],
+      );
+      assert.deepEqual(
+        store.listSessions({ caller: "bb:2", search: "dim_brands" }).map((s) => s.id),
+        ["s-reg"],
+      );
+      assert.deepEqual(
+        store.listSessions({ caller: "bb:2", workspace: "warehouse" }).map((s) => s.id),
+        ["s-reg"],
+      );
+
+      // Private session content is NOT matched for unauthorized caller, but IS matched for owner
+      assert.equal(
+        store.listSessions({ caller: "bb:2", search: "zephyr" }).length,
+        0,
+      );
+      assert.deepEqual(
+        store.listSessions({ caller: "claude:1", search: "zephyr" }).map((s) => s.id),
+        ["s-locked"],
+      );
+    } finally {
+      db.close();
+    }
+  });
 });
