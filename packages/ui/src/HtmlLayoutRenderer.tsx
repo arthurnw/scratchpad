@@ -516,38 +516,32 @@ export function HtmlLayoutRenderer({
       {parsed.scopedCss && <style>{parsed.scopedCss}</style>}
 
       {selectionInfo && (
-        <div
+        <button
+          type="button"
           style={{
             position: "fixed",
             left: Math.max(
               12,
               Math.min(
-                (typeof window !== "undefined" ? window.innerWidth : 1200) - 240,
-                selectionInfo.point.x - 90,
+                (typeof window !== "undefined" ? window.innerWidth : 1200) - 160,
+                selectionInfo.point.x - 64,
               ),
             ),
             top: Math.max(12, selectionInfo.point.y + 8),
             zIndex: 45,
           }}
-          className="flex items-center gap-1.5 rounded-md border border-primary/50 bg-card px-2 py-1 text-xs shadow-lg"
+          className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-2.5 py-1 text-[11px] font-medium text-background shadow-md transition-opacity hover:opacity-90"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            const info = selectionInfo;
+            setSelectionInfo(null);
+            window.getSelection()?.removeAllRanges();
+            onAnnotateCanvas({ kind: "quote", quote: info.quote }, info.point);
+          }}
         >
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            className="h-6 shrink-0 gap-1 px-2 text-[11px]"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              const info = selectionInfo;
-              setSelectionInfo(null);
-              window.getSelection()?.removeAllRanges();
-              onAnnotateCanvas({ kind: "quote", quote: info.quote }, info.point);
-            }}
-          >
-            <Icon name="MessageSquarePlus" className="size-3" />
-            Annotate quote
-          </Button>
-        </div>
+          <Icon name="MessageSquarePlus" className="size-3" />
+          Annotate
+        </button>
       )}
 
       {parsed.nodes}

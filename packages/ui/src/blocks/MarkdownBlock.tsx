@@ -166,44 +166,38 @@ export function MarkdownBlock({
           className={`relative text-sm ${TONE_CLASSES[block.tone ?? "default"]}`}
         >
           {selectionPopup && (
-            <div
+            <button
+              type="button"
               style={{
                 position: "fixed",
                 left: Math.max(
                   12,
                   Math.min(
-                    (typeof window !== "undefined" ? window.innerWidth : 1200) - 180,
-                    selectionPopup.x - 72,
+                    (typeof window !== "undefined" ? window.innerWidth : 1200) - 160,
+                    selectionPopup.x - 64,
                   ),
                 ),
                 top:
-                  selectionPopup.yTop >= 48
-                    ? selectionPopup.yTop - 38
+                  selectionPopup.yTop >= 44
+                    ? selectionPopup.yTop - 34
                     : selectionPopup.yBottom + 8,
                 zIndex: 45,
               }}
-              className="flex items-center gap-1.5 rounded-md border border-primary/50 bg-card px-1.5 py-1 text-xs shadow-lg"
+              className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-2.5 py-1 text-[11px] font-medium text-background shadow-md transition-opacity hover:opacity-90"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                const popup = selectionPopup;
+                setSelectionPopup(null);
+                window.getSelection()?.removeAllRanges();
+                onAnnotate(
+                  { kind: "quote", quote: popup.quote },
+                  { x: popup.x, y: popup.yBottom },
+                );
+              }}
             >
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                className="h-6 shrink-0 gap-1 px-2 text-[11px]"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  const popup = selectionPopup;
-                  setSelectionPopup(null);
-                  window.getSelection()?.removeAllRanges();
-                  onAnnotate(
-                    { kind: "quote", quote: popup.quote },
-                    { x: popup.x, y: popup.yBottom },
-                  );
-                }}
-              >
-                <Icon name="MessageSquarePlus" className="size-3" />
-                Annotate quote
-              </Button>
-            </div>
+              <Icon name="MessageSquarePlus" className="size-3" />
+              Annotate
+            </button>
           )}
           <Markdown content={block.content} />
         </div>

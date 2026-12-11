@@ -166,7 +166,7 @@ export function FloatingNoteComposer({
           <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
             <Icon name="Pin" className="size-3 shrink-0 text-primary" />
             <span className="truncate">
-              {anchorLabel
+              {request.anchor.kind !== "quote" && anchorLabel
                 ? `${request.scopeLabel} — ${anchorLabel}`
                 : request.scopeLabel}
             </span>
@@ -181,6 +181,12 @@ export function FloatingNoteComposer({
           <Icon name="X" className="size-3.5" />
         </button>
       </div>
+
+      {request.anchor.kind === "quote" && (
+        <blockquote className="mb-2 max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-r border-l-2 border-primary/60 bg-muted/40 px-2.5 py-1.5 text-xs leading-relaxed text-foreground/90">
+          “{request.anchor.quote}”
+        </blockquote>
+      )}
 
       <textarea
         autoFocus
