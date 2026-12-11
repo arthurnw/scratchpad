@@ -196,7 +196,7 @@ export function MarkdownBlock({
               }}
             >
               <Icon name="MessageSquarePlus" className="size-3" />
-              Annotate
+              Add note
             </button>
           )}
           <Markdown content={block.content} />

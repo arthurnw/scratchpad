@@ -65,8 +65,8 @@ export function createStandaloneContext(opts?: {
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 
   const db = new Database(path.join(dataDir, "scratchpad.db"));
-  db.pragma("journal_mode = WAL");
   db.pragma("busy_timeout = 5000");
+  db.pragma("journal_mode = WAL");
   for (const sql of MIGRATIONS) {
     db.exec(sql);
   }

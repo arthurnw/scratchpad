@@ -1639,7 +1639,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                     <div className="my-1 border-t border-border/60" />
 
                     <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Show annotations
+                      Show notes
                     </div>
                     {ANNOTATION_MODE_ORDER.map((mode) => {
                       const active = annotationMode === mode;
