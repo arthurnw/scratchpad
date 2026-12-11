@@ -4,10 +4,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./styles.css": "./dist/styles.css"
+    "./styles.css": "./src/styles.css"
   },
   "scripts": {
-    "build": "vite build --config vite.css.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
