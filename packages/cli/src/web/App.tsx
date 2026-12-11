@@ -130,6 +130,26 @@ function createHttpTransport(): ScratchpadTransport {
         `/api/doc/${encodeURIComponent(id)}/revisions/${revision}/restore`,
         { method: "POST" },
       ),
+    addTask: (id, input) =>
+      apiJson(`/api/doc/${encodeURIComponent(id)}/tasks`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    updateTask: (id, taskId, patch) =>
+      apiJson(
+        `/api/doc/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}`,
+        { method: "PATCH", body: JSON.stringify(patch) },
+      ),
+    removeTask: (id, taskId) =>
+      apiJson(
+        `/api/doc/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}`,
+        { method: "DELETE" },
+      ),
+    reorderTasks: (id, taskIds) =>
+      apiJson(`/api/doc/${encodeURIComponent(id)}/tasks/reorder`, {
+        method: "POST",
+        body: JSON.stringify({ taskIds }),
+      }),
     getPrefs: () => apiJson("/api/prefs"),
     updatePrefs: (patch) =>
       apiJson("/api/prefs", { method: "PATCH", body: JSON.stringify(patch) }),

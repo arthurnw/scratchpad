@@ -314,6 +314,43 @@ describe("ScratchpadStore", () => {
     assert.ok(summary.includes("selected=Option B"));
   });
 
+  it("supports first-class canonical tasks with granular add/update/list/reorder/remove", () => {
+    const store = createStore();
+    store.setDoc("thr_8", {
+      title: "Canonical Tasks Demo",
+      blocks: [
+        { id: "cl", type: "checklist", source: "tasks", items: [] },
+        { id: "kb", type: "board", source: "tasks", columns: [] },
+      ],
+    });
+
+    const { task: t1 } = store.addTask(
+      "thr_8",
+      { title: "Design schema", tag: "core", priority: "high" },
+      true,
+    );
+    const { task: t2 } = store.addTask(
+      "thr_8",
+      { title: "Wire MCP tools", tag: "mcp", status: "in_progress" },
+      true,
+    );
+
+    assert.equal(store.listTasks("thr_8").length, 2);
+    assert.equal(store.listTasks("thr_8", { status: ["in_progress"] }).length, 1);
+    assert.equal(store.listTasks("thr_8", { tag: "core" }).length, 1);
+
+    const updated = store.updateTask("thr_8", t1.id, { status: "done" }, false);
+    assert.equal(updated.pendingEdits.length, 1);
+    assert.equal(updated.tasks[0].status, "done");
+
+    const reordered = store.reorderTasks("thr_8", [t2.id, t1.id], false);
+    assert.equal(reordered.tasks[0].id, t2.id);
+
+    const removed = store.removeTask("thr_8", t2.id, true);
+    assert.equal(removed.tasks.length, 1);
+    assert.ok(summarizeDocumentForAgent(removed).includes("Canonical Tasks (1/1 done)"));
+  });
+
   it("deletes scratchpad on clear", () => {
     const store = createStore();
     store.setDoc("thr_3", {

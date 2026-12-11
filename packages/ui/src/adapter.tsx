@@ -14,6 +14,8 @@ import type {
   ScratchpadPrefsPatch,
   ScratchpadRevisionSummary,
   ScratchpadUpdateSignal,
+  TaskPriority,
+  Tone,
 } from "@arthurnw/scratchpad-core/schema";
 
 export type ChecklistEditAction =
@@ -141,6 +143,41 @@ export interface ScratchpadTransport {
   restoreRevision(
     sessionId: string,
     revision: number,
+  ): Promise<ScratchpadDocument>;
+  addTask(
+    sessionId: string,
+    input: {
+      id?: string;
+      title: string;
+      detail?: string;
+      status?: ChecklistStatus;
+      column?: string;
+      tag?: string;
+      tone?: Tone;
+      dueAt?: string;
+      files?: string[];
+      priority?: TaskPriority;
+    },
+  ): Promise<ScratchpadDocument>;
+  updateTask(
+    sessionId: string,
+    taskId: string,
+    patch: {
+      title?: string;
+      detail?: string | null;
+      status?: ChecklistStatus;
+      column?: string | null;
+      tag?: string | null;
+      tone?: Tone | null;
+      dueAt?: string | null;
+      files?: string[];
+      priority?: TaskPriority | null;
+    },
+  ): Promise<ScratchpadDocument>;
+  removeTask(sessionId: string, taskId: string): Promise<ScratchpadDocument>;
+  reorderTasks(
+    sessionId: string,
+    taskIds: string[],
   ): Promise<ScratchpadDocument>;
   getPrefs(): Promise<ScratchpadPrefs>;
   updatePrefs(patch: ScratchpadPrefsPatch): Promise<ScratchpadPrefs>;

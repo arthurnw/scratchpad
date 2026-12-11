@@ -17,7 +17,10 @@ import {
   ScratchpadPrefsPatchSchema,
   ScratchpadPrefsStore,
   ScratchpadStore,
+  ScratchpadTaskSchema,
   TableCellSchema,
+  TaskPrioritySchema,
+  ToneSchema,
   type ScratchpadUpdateSignal,
 } from "@arthurnw/scratchpad-core";
 import { z } from "zod";
@@ -164,12 +167,88 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
         title: z.string().min(1).max(200).optional(),
         subtitle: z.string().max(400).optional(),
         layout: z.string().max(200_000).nullable().optional(),
+        tasks: z.array(ScratchpadTaskSchema).max(500).optional(),
         blocks: z.array(ScratchpadBlockSchema).max(100).default([]),
         clearAnnotations: z.boolean().optional(),
       })
       .parse(await c.req.json());
     const doc = ctx.store.setDoc(id, body);
     emit(id, doc.revision, "agent", true);
+    return c.json(doc);
+  });
+
+  // First-class canonical tasks endpoints
+  app.get("/api/doc/:id/tasks", (c) => {
+    const id = c.req.param("id");
+    const statusParam = c.req.query("status");
+    const status = statusParam
+      ? (statusParam.split(",").filter(Boolean) as z.infer<typeof ChecklistStatusSchema>[])
+      : undefined;
+    const tag = c.req.query("tag") || undefined;
+    const priority = (c.req.query("priority") || undefined) as
+      | z.infer<typeof TaskPrioritySchema>
+      | undefined;
+    const search = c.req.query("search") || undefined;
+    return c.json(ctx.store.listTasks(id, { status, tag, priority, search }));
+  });
+
+  app.post("/api/doc/:id/tasks", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        id: z.string().min(1).max(120).optional(),
+        title: z.string().min(1).max(400),
+        detail: z.string().max(2000).optional(),
+        status: ChecklistStatusSchema.optional(),
+        column: z.string().max(80).optional(),
+        tag: z.string().max(40).optional(),
+        tone: ToneSchema.optional(),
+        dueAt: z.string().max(80).optional(),
+        files: z.array(z.string().max(400)).max(20).optional(),
+        priority: TaskPrioritySchema.optional(),
+      })
+      .parse(await c.req.json());
+    const { doc } = ctx.store.addTask(id, body, false);
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.patch("/api/doc/:id/tasks/:taskId", async (c) => {
+    const id = c.req.param("id");
+    const taskId = c.req.param("taskId");
+    const body = z
+      .object({
+        title: z.string().min(1).max(400).optional(),
+        detail: z.string().max(2000).nullable().optional(),
+        status: ChecklistStatusSchema.optional(),
+        column: z.string().max(80).nullable().optional(),
+        tag: z.string().max(40).nullable().optional(),
+        tone: ToneSchema.nullable().optional(),
+        dueAt: z.string().max(80).nullable().optional(),
+        files: z.array(z.string().max(400)).max(20).optional(),
+        priority: TaskPrioritySchema.nullable().optional(),
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.updateTask(id, taskId, body, false);
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.delete("/api/doc/:id/tasks/:taskId", (c) => {
+    const id = c.req.param("id");
+    const taskId = c.req.param("taskId");
+    const doc = ctx.store.removeTask(id, taskId, false);
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/tasks/reorder", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({ taskIds: z.array(z.string().min(1)).max(500) })
+      .parse(await c.req.json());
+    const doc = ctx.store.reorderTasks(id, body.taskIds, false);
+    emit(id, doc.revision, "user");
     return c.json(doc);
   });
 

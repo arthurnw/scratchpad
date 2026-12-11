@@ -50,10 +50,36 @@ export const ChecklistItemSchema = z.object({
 });
 export type ChecklistItem = z.infer<typeof ChecklistItemSchema>;
 
+export const TaskPrioritySchema = z.enum(["low", "medium", "high"]);
+export type TaskPriority = z.infer<typeof TaskPrioritySchema>;
+
+export const ScratchpadTaskSchema = z.object({
+  id: z.string().min(1).max(120),
+  title: z.string().min(1).max(400),
+  detail: z.string().max(2000).optional(),
+  status: ChecklistStatusSchema.default("todo"),
+  column: z.string().max(80).optional(),
+  tag: z.string().max(40).optional(),
+  tone: ToneSchema.optional(),
+  dueAt: z.string().max(80).optional(),
+  files: z.array(z.string().max(400)).max(20).optional(),
+  priority: TaskPrioritySchema.optional(),
+});
+export type ScratchpadTask = z.infer<typeof ScratchpadTaskSchema>;
+
+export const TaskFilterSchema = z.object({
+  status: z.array(ChecklistStatusSchema).optional(),
+  tag: z.string().max(40).optional(),
+  priority: TaskPrioritySchema.optional(),
+});
+export type TaskFilter = z.infer<typeof TaskFilterSchema>;
+
 export const ChecklistBlockSchema = z.object({
   ...BaseBlockFields,
   type: z.literal("checklist"),
-  items: z.array(ChecklistItemSchema).max(200),
+  source: z.literal("tasks").optional(),
+  filter: TaskFilterSchema.optional(),
+  items: z.array(ChecklistItemSchema).max(200).default([]),
 });
 
 export const MetricItemSchema = z.object({
@@ -276,7 +302,9 @@ export const BoardColumnSchema = z.object({
 export const BoardBlockSchema = z.object({
   ...BaseBlockFields,
   type: z.literal("board"),
-  columns: z.array(BoardColumnSchema).min(1).max(8),
+  source: z.literal("tasks").optional(),
+  filter: TaskFilterSchema.optional(),
+  columns: z.array(BoardColumnSchema).max(8).default([]),
 });
 
 export const CompareBlockSchema = z.object({
@@ -302,7 +330,9 @@ export const TimelineEventSchema = z.object({
 export const TimelineBlockSchema = z.object({
   ...BaseBlockFields,
   type: z.literal("timeline"),
-  events: z.array(TimelineEventSchema).min(1).max(100),
+  source: z.literal("tasks").optional(),
+  filter: TaskFilterSchema.optional(),
+  events: z.array(TimelineEventSchema).max(100).default([]),
 });
 
 export const AcceptanceStatusSchema = z.enum([
@@ -460,6 +490,7 @@ export const ScratchpadDocumentSchema = z.object({
   title: z.string().min(1).max(200),
   subtitle: z.string().max(400).optional(),
   layout: z.string().max(200_000).optional(),
+  tasks: z.array(ScratchpadTaskSchema).max(500).default([]),
   blocks: z.array(ScratchpadBlockSchema).max(100),
   annotations: z.array(ScratchpadAnnotationSchema).max(500),
   pendingEdits: z.array(ScratchpadPendingEditSchema).max(200).default([]),

@@ -25,6 +25,8 @@ import {
   type ScratchpadBlock,
   type ScratchpadDocument,
   type ScratchpadPrefsPatch,
+  type ScratchpadTask,
+  type TaskFilter,
 } from "@arthurnw/scratchpad-core/schema";
 import { AnnotationThread } from "./AnnotationThread";
 import { BlockShell, type AnnotationDisplayMode } from "./BlockShell";
@@ -197,6 +199,97 @@ function applyWysiwygFormat(
     wrapper.appendChild(frag);
     range.insertNode(wrapper);
   }
+}
+
+const DEFAULT_TASK_COLUMNS: Array<{ id: ChecklistStatus; title: string }> = [
+  { id: "todo", title: "To Do" },
+  { id: "in_progress", title: "In Progress" },
+  { id: "blocked", title: "Blocked" },
+  { id: "done", title: "Done" },
+];
+
+const STATUS_IDS = new Set<string>(["todo", "in_progress", "blocked", "done"]);
+
+function filterTasks(tasks: ScratchpadTask[], filter?: TaskFilter): ScratchpadTask[] {
+  if (!filter) return tasks;
+  return tasks.filter((t) => {
+    if (filter.status && filter.status.length > 0 && !filter.status.includes(t.status)) {
+      return false;
+    }
+    if (filter.tag && t.tag !== filter.tag) return false;
+    if (filter.priority && t.priority !== filter.priority) return false;
+    return true;
+  });
+}
+
+function projectBlockWithTasks(
+  block: ScratchpadBlock,
+  tasks: ScratchpadTask[],
+): ScratchpadBlock {
+  if (block.type === "checklist" && block.source === "tasks") {
+    const filtered = filterTasks(tasks, block.filter);
+    return {
+      ...block,
+      items: filtered.map((t) => ({
+        id: t.id,
+        title: t.title,
+        ...(t.detail ? { detail: t.detail } : {}),
+        status: t.status,
+        ...(t.files ? { files: t.files } : {}),
+        ...(t.tag ? { tag: t.tag } : {}),
+      })),
+    };
+  }
+  if (block.type === "board" && block.source === "tasks") {
+    const filtered = filterTasks(tasks, block.filter);
+    const colDefs =
+      block.columns.length > 0
+        ? block.columns.map((c) => ({ id: c.id, title: c.title }))
+        : DEFAULT_TASK_COLUMNS;
+    const colIds = new Set(colDefs.map((c) => c.id));
+    return {
+      ...block,
+      columns: colDefs.map((col) => ({
+        id: col.id,
+        title: col.title,
+        cards: filtered
+          .filter((t) => {
+            const key = t.column && colIds.has(t.column) ? t.column : t.status;
+            return key === col.id;
+          })
+          .map((t) => ({
+            id: t.id,
+            title: t.title,
+            ...(t.detail ? { detail: t.detail } : {}),
+            ...(t.tag ? { tag: t.tag } : {}),
+            ...(t.tone ? { tone: t.tone } : {}),
+          })),
+      })),
+    };
+  }
+  if (block.type === "timeline" && block.source === "tasks") {
+    const filtered = filterTasks(tasks, block.filter);
+    return {
+      ...block,
+      events: filtered.map((t) => ({
+        id: t.id,
+        at: t.dueAt ?? t.status.replace("_", " "),
+        title: t.title,
+        ...(t.detail ? { detail: t.detail } : {}),
+        tone:
+          t.tone ??
+          (t.status === "done"
+            ? "success"
+            : t.status === "blocked"
+              ? "danger"
+              : t.status === "in_progress"
+                ? "info"
+                : "default"),
+        ...(t.tag ? { tag: t.tag } : {}),
+      })),
+    };
+  }
+  return block;
 }
 
 interface ScratchpadViewProps {
@@ -449,17 +542,20 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   }, [transport, threadId, load, onAgentAutoOpen]);
 
   async function handleToggleChecklist(
-    blockId: string,
+    block: ScratchpadBlock,
     itemId: string,
     status: ChecklistStatus,
   ) {
     try {
-      const next = await transport.toggleChecklistItem(
-        threadId,
-        blockId,
-        itemId,
-        status,
-      );
+      const next =
+        block.type === "checklist" && block.source === "tasks"
+          ? await transport.updateTask(threadId, itemId, { status })
+          : await transport.toggleChecklistItem(
+              threadId,
+              block.id,
+              itemId,
+              status,
+            );
       setDoc(next);
       void maybeAutoNotifyEdit(next);
     } catch (error) {
@@ -468,11 +564,32 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   }
 
   async function handleEditChecklist(
-    blockId: string,
+    block: ScratchpadBlock,
     action: ChecklistEditAction,
   ) {
     try {
-      const next = await transport.editChecklist(threadId, blockId, action);
+      let next: ScratchpadDocument;
+      if (block.type === "checklist" && block.source === "tasks") {
+        if (action.kind === "add") {
+          next = await transport.addTask(threadId, {
+            title: action.title,
+            detail: action.detail,
+            tag: action.tag,
+          });
+        } else if (action.kind === "remove") {
+          next = await transport.removeTask(threadId, action.itemId);
+        } else if (action.kind === "reorder") {
+          next = await transport.reorderTasks(threadId, action.itemIds);
+        } else {
+          next = await transport.updateTask(threadId, action.itemId, {
+            title: action.title,
+            detail: action.detail ?? null,
+            tag: action.tag ?? null,
+          });
+        }
+      } else {
+        next = await transport.editChecklist(threadId, block.id, action);
+      }
       setDoc(next);
       void maybeAutoNotifyEdit(next);
     } catch (error) {
@@ -618,19 +735,33 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
   }
 
   async function handleMoveBoardCard(
-    blockId: string,
+    block: ScratchpadBlock,
     cardId: string,
     targetColumnId: string,
     targetIndex?: number,
   ) {
     try {
-      const next = await transport.moveBoardCard(
-        threadId,
-        blockId,
-        cardId,
-        targetColumnId,
-        targetIndex,
-      );
+      let next: ScratchpadDocument;
+      if (block.type === "board" && block.source === "tasks") {
+        if (STATUS_IDS.has(targetColumnId)) {
+          next = await transport.updateTask(threadId, cardId, {
+            status: targetColumnId as ChecklistStatus,
+            column: null,
+          });
+        } else {
+          next = await transport.updateTask(threadId, cardId, {
+            column: targetColumnId,
+          });
+        }
+      } else {
+        next = await transport.moveBoardCard(
+          threadId,
+          block.id,
+          cardId,
+          targetColumnId,
+          targetIndex,
+        );
+      }
       setDoc(next);
       void maybeAutoNotifyEdit(next);
     } catch (error) {
@@ -930,15 +1061,15 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           handleReplyAnnotation(id, body, images)
         }
       >
-        {renderBlockBody(block, {
+        {renderBlockBody(projectBlockWithTasks(block, doc!.tasks ?? []), {
           threadId,
           editMode,
           themeMode: activeTheme.mode,
           themeVars: activeTheme.vars,
           annotations: blockNotes,
           onToggleChecklist: (itemId, status) =>
-            void handleToggleChecklist(block.id, itemId, status),
-          onEditChecklist: (action) => void handleEditChecklist(block.id, action),
+            void handleToggleChecklist(block, itemId, status),
+          onEditChecklist: (action) => void handleEditChecklist(block, action),
           onSaveMarkdown: (content) => void handleUpdateMarkdown(block.id, content),
           onEditTableCell: (rowIndex, colKey, value) =>
             void handleUpdateTableCell(block.id, rowIndex, colKey, value),
@@ -947,7 +1078,7 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
           onUpdateInputs: (values) => void handleUpdateInputs(block.id, values),
           onMoveBoardCard: (cardId, targetColumnId, targetIndex) =>
             void handleMoveBoardCard(
-              block.id,
+              block,
               cardId,
               targetColumnId,
               targetIndex,

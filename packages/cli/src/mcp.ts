@@ -2,7 +2,11 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
   AnnotationAnchorSchema,
+  ChecklistStatusSchema,
   ScratchpadBlockSchema,
+  ScratchpadTaskSchema,
+  TaskPrioritySchema,
+  ToneSchema,
   summarizeDocumentForAgent,
 } from "@arthurnw/scratchpad-core";
 import { z } from "zod";
@@ -44,6 +48,7 @@ export async function runMcpServer(opts?: {
       title: z.string().min(1).max(200).optional(),
       subtitle: z.string().max(400).optional(),
       layout: z.string().max(200_000).nullable().optional(),
+      tasks: z.array(ScratchpadTaskSchema).max(500).optional(),
       blocks: z.array(ScratchpadBlockSchema).max(100).default([]),
       clearAnnotations: z.boolean().optional(),
     },
@@ -197,6 +202,123 @@ export async function runMcpServer(opts?: {
             type: "text",
             text: `Updated ${args.annotationIds.length} annotation(s).`,
           },
+        ],
+      };
+    },
+  );
+
+  // Granular first-class task tools
+  server.tool(
+    "scratchpad_task_list",
+    "List canonical tasks in the Scratchpad (optionally filtered by status, tag, priority, or search) without loading prose.",
+    {
+      sessionId: z.string().min(1).optional(),
+      status: z.array(ChecklistStatusSchema).optional(),
+      tag: z.string().max(40).optional(),
+      priority: TaskPrioritySchema.optional(),
+      search: z.string().max(200).optional(),
+    },
+    async (args) => {
+      const sid = args.sessionId ?? defaultSession;
+      const tasks = ctx.store.listTasks(sid, {
+        status: args.status,
+        tag: args.tag,
+        priority: args.priority,
+        search: args.search,
+      });
+      if (tasks.length === 0) {
+        return { content: [{ type: "text", text: "No matching tasks." }] };
+      }
+      const lines = tasks.map((t) => {
+        const meta = [
+          t.priority ? `p:${t.priority}` : null,
+          t.tag ? `#${t.tag}` : null,
+          t.dueAt ? `due:${t.dueAt}` : null,
+        ]
+          .filter(Boolean)
+          .join(" ");
+        return `- [${t.status}] (${t.id}) ${t.title}${meta ? ` [${meta}]` : ""}${t.detail ? ` — ${t.detail}` : ""}`;
+      });
+      return { content: [{ type: "text", text: lines.join("\n") }] };
+    },
+  );
+
+  server.tool(
+    "scratchpad_task_add",
+    "Add a single canonical task to the Scratchpad. Automatically appears in any checklist, board, or timeline block with source: 'tasks'.",
+    {
+      sessionId: z.string().min(1).optional(),
+      id: z.string().min(1).max(120).optional(),
+      title: z.string().min(1).max(400),
+      detail: z.string().max(2000).optional(),
+      status: ChecklistStatusSchema.optional(),
+      column: z.string().max(80).optional(),
+      tag: z.string().max(40).optional(),
+      tone: ToneSchema.optional(),
+      dueAt: z.string().max(80).optional(),
+      files: z.array(z.string().max(400)).max(20).optional(),
+      priority: TaskPrioritySchema.optional(),
+    },
+    async (args) => {
+      const sid = args.sessionId ?? defaultSession;
+      const { doc, task } = ctx.store.addTask(sid, args, true);
+      ctx.publish({ threadId: sid, revision: doc.revision, source: "agent" });
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Added task (${task.id}) [${task.status}] "${task.title}".`,
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    "scratchpad_task_update",
+    "Atomically update a single canonical task's status, title, detail, tag, column, dueAt, or priority without rewriting any block.",
+    {
+      sessionId: z.string().min(1).optional(),
+      taskId: z.string().min(1),
+      title: z.string().min(1).max(400).optional(),
+      detail: z.string().max(2000).nullable().optional(),
+      status: ChecklistStatusSchema.optional(),
+      column: z.string().max(80).nullable().optional(),
+      tag: z.string().max(40).nullable().optional(),
+      tone: ToneSchema.nullable().optional(),
+      dueAt: z.string().max(80).nullable().optional(),
+      files: z.array(z.string().max(400)).max(20).optional(),
+      priority: TaskPrioritySchema.nullable().optional(),
+    },
+    async (args) => {
+      const sid = args.sessionId ?? defaultSession;
+      const doc = ctx.store.updateTask(sid, args.taskId, args, true);
+      ctx.publish({ threadId: sid, revision: doc.revision, source: "agent" });
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Updated task (${args.taskId}) (rev ${doc.revision}).`,
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    "scratchpad_task_remove",
+    "Remove a canonical task by id.",
+    {
+      sessionId: z.string().min(1).optional(),
+      taskId: z.string().min(1),
+    },
+    async (args) => {
+      const sid = args.sessionId ?? defaultSession;
+      const doc = ctx.store.removeTask(sid, args.taskId, true);
+      ctx.publish({ threadId: sid, revision: doc.revision, source: "agent" });
+      return {
+        content: [
+          { type: "text", text: `Removed task (${args.taskId}).` },
         ],
       };
     },

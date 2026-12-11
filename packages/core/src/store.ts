@@ -11,6 +11,9 @@ import {
   type ScratchpadDocument,
   type ScratchpadPendingEdit,
   type ScratchpadRevisionSummary,
+  type ScratchpadTask,
+  type TaskPriority,
+  type Tone,
 } from "./schema.ts";
 
 export const MIGRATIONS = [
@@ -34,6 +37,7 @@ export interface SetDocInput {
   title?: string;
   subtitle?: string;
   layout?: string | null;
+  tasks?: ScratchpadTask[];
   blocks: ScratchpadBlock[];
   clearAnnotations?: boolean;
 }
@@ -192,6 +196,7 @@ export class ScratchpadStore {
       subtitle:
         input.subtitle !== undefined ? input.subtitle : existing?.subtitle,
       ...(nextLayout !== undefined ? { layout: nextLayout } : {}),
+      tasks: input.tasks !== undefined ? input.tasks : existing?.tasks ?? [],
       blocks: input.blocks,
       annotations,
       pendingEdits: [],
@@ -230,6 +235,7 @@ export class ScratchpadStore {
       subtitle:
         input.subtitle !== undefined ? input.subtitle : existing?.subtitle,
       ...(existing?.layout !== undefined ? { layout: existing.layout } : {}),
+      tasks: existing?.tasks ?? [],
       blocks,
       annotations: existing?.annotations ?? [],
       pendingEdits: existing?.pendingEdits ?? [],
@@ -880,6 +886,286 @@ export class ScratchpadStore {
       revision: existing.revision + 1,
       updatedAt: new Date().toISOString(),
       userMutatedSinceAgentRead: true,
+    });
+  }
+
+  // --- First-class canonical Tasks API ---
+
+  listTasks(
+    threadId: string,
+    filter?: {
+      status?: ChecklistStatus[];
+      tag?: string;
+      priority?: TaskPriority;
+      search?: string;
+    },
+  ): ScratchpadTask[] {
+    const doc = this.get(threadId);
+    const tasks = doc?.tasks ?? [];
+    if (!filter) return tasks;
+    const q = filter.search?.trim().toLowerCase();
+    return tasks.filter((t) => {
+      if (filter.status && filter.status.length > 0 && !filter.status.includes(t.status)) {
+        return false;
+      }
+      if (filter.tag && t.tag !== filter.tag) return false;
+      if (filter.priority && t.priority !== filter.priority) return false;
+      if (q) {
+        const hay = `${t.id} ${t.title} ${t.detail ?? ""} ${t.tag ?? ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  addTask(
+    threadId: string,
+    input: {
+      id?: string;
+      title: string;
+      detail?: string;
+      status?: ChecklistStatus;
+      column?: string;
+      tag?: string;
+      tone?: Tone;
+      dueAt?: string;
+      files?: string[];
+      priority?: TaskPriority;
+    },
+    byAgent = false,
+  ): { doc: ScratchpadDocument; task: ScratchpadTask } {
+    const existing = this.get(threadId);
+    const now = new Date().toISOString();
+    const task: ScratchpadTask = {
+      id: input.id?.trim() || `task_${randomUUID().slice(0, 6)}`,
+      title: input.title.trim(),
+      status: input.status ?? "todo",
+      ...(input.detail?.trim() ? { detail: input.detail.trim() } : {}),
+      ...(input.column?.trim() ? { column: input.column.trim() } : {}),
+      ...(input.tag?.trim() ? { tag: input.tag.trim() } : {}),
+      ...(input.tone ? { tone: input.tone } : {}),
+      ...(input.dueAt?.trim() ? { dueAt: input.dueAt.trim() } : {}),
+      ...(input.files && input.files.length > 0 ? { files: input.files } : {}),
+      ...(input.priority ? { priority: input.priority } : {}),
+    };
+
+    const baseDoc: ScratchpadDocument = existing ?? {
+      threadId,
+      title: "Scratchpad",
+      tasks: [],
+      blocks: [
+        {
+          id: "tasks",
+          type: "checklist",
+          title: "Tasks",
+          source: "tasks",
+          items: [],
+        },
+      ],
+      annotations: [],
+      pendingEdits: [],
+      revision: 0,
+      updatedAt: now,
+      lastAgentReadRevision: 0,
+      userMutatedSinceAgentRead: false,
+    };
+
+    const tasks = [...(baseDoc.tasks ?? []), task];
+    const pendingEdits = byAgent
+      ? baseDoc.pendingEdits ?? []
+      : this.pushEdit(baseDoc, {
+          target: "tasks",
+          summary: `Added task: "${task.title}"`,
+          after: task.title,
+        });
+
+    const revision = baseDoc.revision + 1;
+    const saved = this.save({
+      ...baseDoc,
+      tasks,
+      pendingEdits,
+      revision,
+      updatedAt: now,
+      ...(byAgent
+        ? { lastAgentReadRevision: revision }
+        : { userMutatedSinceAgentRead: true }),
+    });
+    return { doc: saved, task };
+  }
+
+  updateTask(
+    threadId: string,
+    taskId: string,
+    patch: {
+      title?: string;
+      detail?: string | null;
+      status?: ChecklistStatus;
+      column?: string | null;
+      tag?: string | null;
+      tone?: Tone | null;
+      dueAt?: string | null;
+      files?: string[];
+      priority?: TaskPriority | null;
+    },
+    byAgent = false,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    let found = false;
+    let summary = "";
+    let before: string | undefined;
+    let after: string | undefined;
+
+    const tasks = (existing.tasks ?? []).map((task) => {
+      if (task.id !== taskId) return task;
+      found = true;
+      const next: ScratchpadTask = { ...task };
+      const parts: string[] = [];
+
+      if (patch.title !== undefined && patch.title.trim() !== task.title) {
+        before = task.title;
+        after = patch.title.trim();
+        next.title = after;
+        parts.push(`renamed "${before}" → "${after}"`);
+      }
+      if (patch.status !== undefined && patch.status !== task.status) {
+        parts.push(`status ${task.status} → ${patch.status}`);
+        next.status = patch.status;
+      }
+      if (patch.column !== undefined) {
+        if (patch.column === null || !patch.column.trim()) delete next.column;
+        else {
+          next.column = patch.column.trim();
+          parts.push(`column → ${next.column}`);
+        }
+      }
+      if (patch.detail !== undefined) {
+        if (patch.detail === null || !patch.detail.trim()) delete next.detail;
+        else next.detail = patch.detail.trim();
+      }
+      if (patch.tag !== undefined) {
+        if (patch.tag === null || !patch.tag.trim()) delete next.tag;
+        else next.tag = patch.tag.trim();
+      }
+      if (patch.tone !== undefined) {
+        if (patch.tone === null) delete next.tone;
+        else next.tone = patch.tone;
+      }
+      if (patch.dueAt !== undefined) {
+        if (patch.dueAt === null || !patch.dueAt.trim()) delete next.dueAt;
+        else next.dueAt = patch.dueAt.trim();
+      }
+      if (patch.files !== undefined) {
+        if (patch.files.length === 0) delete next.files;
+        else next.files = patch.files;
+      }
+      if (patch.priority !== undefined) {
+        if (patch.priority === null) delete next.priority;
+        else next.priority = patch.priority;
+      }
+
+      summary =
+        parts.length > 0
+          ? `Task "${next.title}" (${taskId}): ${parts.join(", ")}`
+          : `Updated task "${next.title}" (${taskId})`;
+      return next;
+    });
+
+    if (!found) {
+      throw new Error(`Task "${taskId}" not found`);
+    }
+
+    const pendingEdits = byAgent
+      ? existing.pendingEdits ?? []
+      : this.pushEdit(
+          existing,
+          { target: "tasks", summary, before, after },
+          `tasks::${taskId}`,
+        );
+
+    const revision = existing.revision + 1;
+    return this.save({
+      ...existing,
+      tasks,
+      pendingEdits,
+      revision,
+      updatedAt: new Date().toISOString(),
+      ...(byAgent
+        ? { lastAgentReadRevision: revision }
+        : { userMutatedSinceAgentRead: true }),
+    });
+  }
+
+  removeTask(
+    threadId: string,
+    taskId: string,
+    byAgent = false,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    const target = (existing.tasks ?? []).find((t) => t.id === taskId);
+    if (!target) throw new Error(`Task "${taskId}" not found`);
+
+    const tasks = (existing.tasks ?? []).filter((t) => t.id !== taskId);
+    const pendingEdits = byAgent
+      ? existing.pendingEdits ?? []
+      : this.pushEdit(existing, {
+          target: "tasks",
+          summary: `Removed task: "${target.title}"`,
+          before: target.title,
+        });
+
+    const revision = existing.revision + 1;
+    return this.save({
+      ...existing,
+      tasks,
+      pendingEdits,
+      revision,
+      updatedAt: new Date().toISOString(),
+      ...(byAgent
+        ? { lastAgentReadRevision: revision }
+        : { userMutatedSinceAgentRead: true }),
+    });
+  }
+
+  reorderTasks(
+    threadId: string,
+    taskIds: string[],
+    byAgent = false,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    const byId = new Map((existing.tasks ?? []).map((t) => [t.id, t]));
+    const nextTasks: ScratchpadTask[] = [];
+    for (const id of taskIds) {
+      const t = byId.get(id);
+      if (t) nextTasks.push(t);
+    }
+    for (const t of existing.tasks ?? []) {
+      if (!taskIds.includes(t.id)) nextTasks.push(t);
+    }
+
+    const pendingEdits = byAgent
+      ? existing.pendingEdits ?? []
+      : this.pushEdit(
+          existing,
+          { target: "tasks", summary: "Reordered tasks" },
+          "tasks::reorder",
+        );
+
+    const revision = existing.revision + 1;
+    return this.save({
+      ...existing,
+      tasks: nextTasks,
+      pendingEdits,
+      revision,
+      updatedAt: new Date().toISOString(),
+      ...(byAgent
+        ? { lastAgentReadRevision: revision }
+        : { userMutatedSinceAgentRead: true }),
     });
   }
 
