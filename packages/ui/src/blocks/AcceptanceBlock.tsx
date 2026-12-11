@@ -5,6 +5,12 @@ import type {
   AnnotationAnchor,
   ScratchpadBlock,
 } from "@arthurnw/scratchpad-core/schema";
+import {
+  AnchorNotePin,
+  anchorKey,
+  getAnchorState,
+  useAnnotationUi,
+} from "../AnchorNotePin.tsx";
 
 type AcceptanceBlockData = Extract<ScratchpadBlock, { type: "acceptance" }>;
 
@@ -48,6 +54,7 @@ export function AcceptanceBlock({
   onUpdateStatus: (itemId: string, status: AcceptanceStatus) => void;
   onAnnotate: (anchor: AnnotationAnchor) => void;
 }) {
+  const annotationUi = useAnnotationUi();
   const passedCount = block.items.filter((i) => i.status === "passed").length;
 
   return (
@@ -61,10 +68,27 @@ export function AcceptanceBlock({
       <div className="divide-y divide-border/50">
         {block.items.map((item) => {
           const st = STATUS_STYLE[item.status];
+          const itemAnchor: AnnotationAnchor = {
+            kind: "item",
+            itemId: item.id,
+            label: item.criterion.slice(0, 60),
+          };
+          const { hasNotes, isHighlighted } = getAnchorState(
+            annotationUi,
+            block.id,
+            itemAnchor,
+          );
           return (
             <div
               key={item.id}
-              className="group/acc flex items-start gap-2.5 px-3 py-2.5"
+              data-scratchpad-anchor={anchorKey(itemAnchor)}
+              className={`group/acc flex items-start gap-2.5 px-3 py-2.5 transition-colors ${
+                isHighlighted
+                  ? "bg-primary/10 ring-1 ring-inset ring-primary/40"
+                  : hasNotes
+                    ? "bg-primary/[0.03]"
+                    : ""
+              }`}
             >
               <button
                 type="button"
@@ -87,22 +111,19 @@ export function AcceptanceBlock({
                   </code>
                 )}
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/acc:opacity-100"
-                aria-label={`Note on ${item.criterion}`}
-                onClick={() =>
-                  onAnnotate({
-                    kind: "item",
-                    itemId: item.id,
-                    label: item.criterion.slice(0, 60),
-                  })
-                }
-              >
-                <Icon name="MessageSquarePlus" className="size-3" />
-              </Button>
+              <div className="flex shrink-0 items-center gap-1">
+                <AnchorNotePin blockId={block.id} anchor={itemAnchor} />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/acc:opacity-100"
+                  aria-label={`Note on ${item.criterion}`}
+                  onClick={() => onAnnotate(itemAnchor)}
+                >
+                  <Icon name="MessageSquarePlus" className="size-3" />
+                </Button>
+              </div>
             </div>
           );
         })}

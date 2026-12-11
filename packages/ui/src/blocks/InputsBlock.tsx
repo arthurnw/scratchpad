@@ -8,6 +8,12 @@ import type {
   InputValue,
   ScratchpadBlock,
 } from "@arthurnw/scratchpad-core/schema";
+import {
+  AnchorNotePin,
+  anchorKey,
+  getAnchorState,
+  useAnnotationUi,
+} from "../AnchorNotePin.tsx";
 
 type InputsBlockData = Extract<ScratchpadBlock, { type: "inputs" }>;
 
@@ -45,6 +51,7 @@ export function InputsBlock({
   onUpdateValues,
   onAnnotate,
 }: InputsBlockProps) {
+  const annotationUi = useAnnotationUi();
   const [localValues, setLocalValues] = useState<Record<string, InputValue>>(
     () => initialValues(block),
   );
@@ -84,10 +91,27 @@ export function InputsBlock({
     <div className="space-y-3">
       {block.fields.map((field) => {
         const val = localValues[field.id];
+        const fieldAnchor: AnnotationAnchor = {
+          kind: "item",
+          itemId: field.id,
+          label: field.label,
+        };
+        const { hasNotes, isHighlighted } = getAnchorState(
+          annotationUi,
+          block.id,
+          fieldAnchor,
+        );
         return (
           <div
             key={field.id}
-            className="group/field rounded-md border border-border/60 bg-background/60 p-2.5"
+            data-scratchpad-anchor={anchorKey(fieldAnchor)}
+            className={`group/field rounded-md border p-2.5 transition-colors ${
+              isHighlighted
+                ? "border-primary bg-primary/10 ring-1 ring-primary/40"
+                : hasNotes
+                  ? "border-primary/40 bg-primary/[0.03]"
+                  : "border-border/60 bg-background/60"
+            }`}
           >
             <div className="mb-1 flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
@@ -100,22 +124,19 @@ export function InputsBlock({
                   </p>
                 )}
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="size-5 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/field:opacity-100"
-                aria-label={`Note on ${field.label}`}
-                onClick={() =>
-                  onAnnotate({
-                    kind: "item",
-                    itemId: field.id,
-                    label: field.label,
-                  })
-                }
-              >
-                <Icon name="MessageSquarePlus" className="size-3" />
-              </Button>
+              <div className="flex shrink-0 items-center gap-1">
+                <AnchorNotePin blockId={block.id} anchor={fieldAnchor} />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-5 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/field:opacity-100"
+                  aria-label={`Note on ${field.label}`}
+                  onClick={() => onAnnotate(fieldAnchor)}
+                >
+                  <Icon name="MessageSquarePlus" className="size-3" />
+                </Button>
+              </div>
             </div>
 
             {renderControl(field, val, (next, debounceMs) =>

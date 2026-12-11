@@ -1,6 +1,12 @@
 import { Button } from "../primitives.tsx";
 import { Icon } from "../primitives.tsx";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
+import {
+  AnchorNotePin,
+  anchorKey,
+  getAnchorState,
+  useAnnotationUi,
+} from "../AnchorNotePin.tsx";
 
 type TimelineBlockData = Extract<ScratchpadBlock, { type: "timeline" }>;
 
@@ -19,10 +25,32 @@ export function TimelineBlock({
   block: TimelineBlockData;
   onAnnotate: (anchor: AnnotationAnchor) => void;
 }) {
+  const annotationUi = useAnnotationUi();
   return (
     <ol className="relative ml-2 border-l border-border/80 pl-5 space-y-4">
-      {block.events.map((ev) => (
-        <li key={ev.id} className="group/ev relative">
+      {block.events.map((ev) => {
+        const evAnchor: AnnotationAnchor = {
+          kind: "item",
+          itemId: ev.id,
+          label: `${ev.at}: ${ev.title}`,
+        };
+        const { hasNotes, isHighlighted } = getAnchorState(
+          annotationUi,
+          block.id,
+          evAnchor,
+        );
+        return (
+        <li
+          key={ev.id}
+          data-scratchpad-anchor={anchorKey(evAnchor)}
+          className={`group/ev relative rounded-md px-1.5 -mx-1.5 py-0.5 transition-colors ${
+            isHighlighted
+              ? "bg-primary/10 ring-1 ring-primary/40"
+              : hasNotes
+                ? "bg-primary/[0.03]"
+                : ""
+          }`}
+        >
           <span
             className={`absolute -left-[25px] top-1.5 size-2.5 rounded-full ring-4 ring-background ${
               DOT_TONE[ev.tone ?? "default"]
@@ -49,25 +77,23 @@ export function TimelineBlock({
                 </p>
               )}
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/ev:opacity-100"
-              aria-label={`Note on ${ev.title}`}
-              onClick={() =>
-                onAnnotate({
-                  kind: "item",
-                  itemId: ev.id,
-                  label: `${ev.at}: ${ev.title}`,
-                })
-              }
-            >
-              <Icon name="MessageSquarePlus" className="size-3" />
-            </Button>
+            <div className="flex shrink-0 items-center gap-1">
+              <AnchorNotePin blockId={block.id} anchor={evAnchor} />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/ev:opacity-100"
+                aria-label={`Note on ${ev.title}`}
+                onClick={() => onAnnotate(evAnchor)}
+              >
+                <Icon name="MessageSquarePlus" className="size-3" />
+              </Button>
+            </div>
           </div>
         </li>
-      ))}
+        );
+      })}
     </ol>
   );
 }

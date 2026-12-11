@@ -3,6 +3,12 @@ import { useScratchpadAdapter } from "../adapter.tsx";
 import { Button, Icon } from "../primitives.tsx";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
 import { HtmlBlock } from "./HtmlBlock";
+import {
+  AnchorNotePin,
+  anchorKey,
+  getAnchorState,
+  useAnnotationUi,
+} from "../AnchorNotePin.tsx";
 
 type VariantsBlockData = Extract<ScratchpadBlock, { type: "variants" }>;
 
@@ -17,6 +23,7 @@ export function VariantsBlock({
   onSelectVariant: (selectedId: string | null) => void;
   onAnnotate: (anchor: AnnotationAnchor) => void;
 }) {
+  const annotationUi = useAnnotationUi();
   const { renderers } = useScratchpadAdapter();
   const Markdown = renderers.Markdown;
   const [viewingId, setViewingId] = useState<string>(
@@ -35,20 +42,40 @@ export function VariantsBlock({
           {block.options.map((opt) => {
             const viewing = opt.id === current.id;
             const picked = opt.id === block.selectedId;
+            const optAnchor: AnnotationAnchor = {
+              kind: "item",
+              itemId: opt.id,
+              label: opt.label,
+            };
+            const { hasNotes, isHighlighted } = getAnchorState(
+              annotationUi,
+              block.id,
+              optAnchor,
+            );
             return (
-              <button
+              <div
                 key={opt.id}
-                type="button"
-                onClick={() => setViewingId(opt.id)}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition-colors ${
-                  viewing
-                    ? "bg-primary/15 font-medium text-primary"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                data-scratchpad-anchor={anchorKey(optAnchor)}
+                className={`inline-flex items-center gap-1 rounded-md transition-colors ${
+                  isHighlighted ? "ring-1 ring-primary/50" : ""
                 }`}
               >
-                <span>{opt.label}</span>
-                {picked && <Icon name="Check" className="size-3" />}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setViewingId(opt.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition-colors ${
+                    viewing
+                      ? "bg-primary/15 font-medium text-primary"
+                      : hasNotes
+                        ? "bg-primary/[0.06] text-foreground hover:bg-primary/10"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  {picked && <Icon name="Check" className="size-3" />}
+                </button>
+                <AnchorNotePin blockId={block.id} anchor={optAnchor} />
+              </div>
             );
           })}
         </div>

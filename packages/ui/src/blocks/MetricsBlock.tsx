@@ -1,6 +1,12 @@
 import { Button } from "../primitives.tsx";
 import { Icon } from "../primitives.tsx";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
+import {
+  AnchorNotePin,
+  anchorKey,
+  getAnchorState,
+  useAnnotationUi,
+} from "../AnchorNotePin.tsx";
 
 type MetricsBlockData = Extract<ScratchpadBlock, { type: "metrics" }>;
 
@@ -48,36 +54,52 @@ export function MetricsBlock({
   block: MetricsBlockData;
   onAnnotate?: (anchor: AnnotationAnchor) => void;
 }) {
+  const annotationUi = useAnnotationUi();
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-        {block.items.map((item, idx) => (
+        {block.items.map((item, idx) => {
+          const itemAnchor: AnnotationAnchor = {
+            kind: "item",
+            itemId: item.id ?? item.label,
+            label: `${item.label}: ${item.value}${item.unit ? ` ${item.unit}` : ""}`,
+          };
+          const { hasNotes, isHighlighted } = getAnchorState(
+            annotationUi,
+            block.id,
+            itemAnchor,
+          );
+          return (
           <div
             key={item.id ?? `${item.label}-${idx}`}
-            className="group/metric relative rounded-lg border border-border/70 bg-card px-3.5 py-3 shadow-2xs transition-colors hover:border-border"
+            data-scratchpad-anchor={anchorKey(itemAnchor)}
+            className={`group/metric relative rounded-lg border bg-card px-3.5 py-3 shadow-2xs transition-colors hover:border-border ${
+              isHighlighted
+                ? "border-primary bg-primary/10 ring-1 ring-primary/40"
+                : hasNotes
+                  ? "border-primary/40"
+                  : "border-border/70"
+            }`}
           >
             <div className="flex items-center justify-between gap-1">
               <div className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                 {item.label}
               </div>
-              {onAnnotate && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-5 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/metric:opacity-100"
-                  aria-label={`Note on ${item.label}`}
-                  onClick={() =>
-                    onAnnotate({
-                      kind: "item",
-                      itemId: item.id ?? item.label,
-                      label: `${item.label}: ${item.value}${item.unit ? ` ${item.unit}` : ""}`,
-                    })
-                  }
-                >
-                  <Icon name="MessageSquarePlus" className="size-3" />
-                </Button>
-              )}
+              <div className="flex shrink-0 items-center gap-1">
+                <AnchorNotePin blockId={block.id} anchor={itemAnchor} />
+                {onAnnotate && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-5 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/metric:opacity-100"
+                    aria-label={`Note on ${item.label}`}
+                    onClick={() => onAnnotate(itemAnchor)}
+                  >
+                    <Icon name="MessageSquarePlus" className="size-3" />
+                  </Button>
+                )}
+              </div>
             </div>
             <div className="mt-1.5 flex items-baseline justify-between gap-2">
               <div
@@ -102,7 +124,8 @@ export function MetricsBlock({
               </div>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {block.progress && (

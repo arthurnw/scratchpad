@@ -6,6 +6,7 @@ import type {
   ScratchpadAnnotation,
   ScratchpadBlock,
 } from "@arthurnw/scratchpad-core/schema";
+import { anchorKey, useAnnotationUi } from "../AnchorNotePin.tsx";
 
 type ImageBlockData = Extract<ScratchpadBlock, { type: "image" }>;
 
@@ -23,6 +24,7 @@ export function ImageBlock({
   onAnnotate,
 }: ImageBlockProps) {
   const { transport } = useScratchpadAdapter();
+  const annotationUi = useAnnotationUi();
   const [pinMode, setPinMode] = useState(false);
   const [lightbox, setLightbox] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -106,18 +108,36 @@ export function ImageBlock({
           />
           {pointNotes.map((note, idx) => {
             if (note.anchor?.kind !== "point") return null;
+            const isHighlighted =
+              annotationUi?.hoveredAnnotationId === note.id ||
+              annotationUi?.focusedAnnotationId === note.id;
             return (
-              <div
+              <button
                 key={note.id}
+                type="button"
+                data-scratchpad-anchor={anchorKey(note.anchor)}
                 title={note.body}
+                onMouseEnter={() => annotationUi?.setHoveredAnnotationId(note.id)}
+                onMouseLeave={() => annotationUi?.setHoveredAnnotationId(null)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  annotationUi?.onPinClick(
+                    block.id,
+                    note.anchor!,
+                    [note],
+                    e.currentTarget,
+                  );
+                }}
                 style={{
                   left: `${note.anchor.x}%`,
                   top: `${note.anchor.y}%`,
                 }}
-                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex size-5 items-center justify-center rounded-full border border-background bg-primary text-[10px] font-bold text-primary-foreground shadow"
+                className={`absolute -translate-x-1/2 -translate-y-1/2 flex size-5 items-center justify-center rounded-full rounded-bl-[3px] border border-background bg-primary text-[10px] font-bold text-primary-foreground shadow transition hover:scale-110 ${
+                  isHighlighted ? "scale-125 ring-2 ring-primary/50" : ""
+                }`}
               >
                 {idx + 1}
-              </div>
+              </button>
             );
           })}
         </div>

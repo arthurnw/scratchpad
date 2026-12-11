@@ -2,6 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../primitives.tsx";
 import { Icon } from "../primitives.tsx";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
+import {
+  AnchorNotePin,
+  anchorKey,
+  getAnchorState,
+  useAnnotationUi,
+} from "../AnchorNotePin.tsx";
 
 type DecisionBlockData = Extract<ScratchpadBlock, { type: "decision" }>;
 
@@ -19,6 +25,7 @@ export function DecisionBlock({
   onUpdate,
   onAnnotate,
 }: DecisionBlockProps) {
+  const annotationUi = useAnnotationUi();
   const [localWeights, setLocalWeights] = useState<Record<string, number>>(
     () => Object.fromEntries(block.criteria.map((c) => [c.id, c.weight])),
   );
@@ -115,13 +122,26 @@ export function DecisionBlock({
       <div className="space-y-2">
         {ranked.map(({ option, score }, idx) => {
           const isSelected = block.selectedOptionId === option.id;
+          const optionAnchor: AnnotationAnchor = {
+            kind: "item",
+            itemId: option.id,
+            label: option.name,
+          };
+          const { isHighlighted } = getAnchorState(
+            annotationUi,
+            block.id,
+            optionAnchor,
+          );
           return (
             <div
               key={option.id}
+              data-scratchpad-anchor={anchorKey(optionAnchor)}
               className={`group rounded-md border p-2.5 transition-colors ${
-                isSelected
-                  ? "border-primary bg-primary/5"
-                  : "border-border/60 bg-background/60"
+                isHighlighted
+                  ? "border-primary bg-primary/10 ring-1 ring-primary/40"
+                  : isSelected
+                    ? "border-primary bg-primary/5"
+                    : "border-border/60 bg-background/60"
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -178,6 +198,7 @@ export function DecisionBlock({
                   </div>
                 </button>
                 <div className="flex shrink-0 items-center gap-1">
+                  <AnchorNotePin blockId={block.id} anchor={optionAnchor} />
                   <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-foreground">
                     {score.toFixed(1)}
                   </span>

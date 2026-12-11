@@ -7,6 +7,12 @@ import type {
   ChecklistStatus,
   ScratchpadBlock,
 } from "@arthurnw/scratchpad-core/schema";
+import {
+  AnchorNotePin,
+  anchorKey,
+  getAnchorState,
+  useAnnotationUi,
+} from "../AnchorNotePin.tsx";
 
 type ChecklistBlockData = Extract<ScratchpadBlock, { type: "checklist" }>;
 
@@ -98,6 +104,7 @@ export function ChecklistBlock({
   onEditChecklist,
   onAnnotate,
 }: ChecklistBlockProps) {
+  const annotationUi = useAnnotationUi();
   const [newTitle, setNewTitle] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
@@ -130,9 +137,20 @@ export function ChecklistBlock({
         {block.items.map((item) => {
           const meta = STATUS_META[item.status];
           const isDragOver = dragOverId === item.id && dragId !== item.id;
+          const itemAnchor: AnnotationAnchor = {
+            kind: "item",
+            itemId: item.id,
+            label: item.title,
+          };
+          const { hasNotes, isHighlighted } = getAnchorState(
+            annotationUi,
+            block.id,
+            itemAnchor,
+          );
           return (
             <li
               key={item.id}
+              data-scratchpad-anchor={anchorKey(itemAnchor)}
               draggable={Boolean(editMode && onEditChecklist)}
               onDragStart={() => setDragId(item.id)}
               onDragOver={(e) => {
@@ -165,8 +183,14 @@ export function ChecklistBlock({
                 setDragId(null);
                 setDragOverId(null);
               }}
-              className={`group flex items-start gap-2 py-2 first:pt-0 last:pb-0 transition-colors ${
-                isDragOver ? "border-t-2 border-t-primary bg-primary/5" : ""
+              className={`group flex items-start gap-2 rounded-md px-1.5 -mx-1.5 py-2 first:pt-1 last:pb-1 transition-colors ${
+                isDragOver
+                  ? "border-t-2 border-t-primary bg-primary/5"
+                  : isHighlighted
+                    ? "bg-primary/10 ring-1 ring-primary/40"
+                    : hasNotes
+                      ? "bg-primary/[0.03]"
+                      : ""
               }`}
             >
               {editMode && onEditChecklist && (
@@ -298,7 +322,8 @@ export function ChecklistBlock({
                   </>
                 )}
               </div>
-              <div className="flex shrink-0 items-center gap-0.5">
+              <div className="flex shrink-0 items-center gap-1">
+                <AnchorNotePin blockId={block.id} anchor={itemAnchor} />
                 {editMode && onEditChecklist && (
                   <Button
                     type="button"

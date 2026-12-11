@@ -2,7 +2,11 @@ import { useMemo, useState, type ClipboardEvent } from "react";
 import { useScratchpadAdapter } from "./adapter.tsx";
 import { Button, Icon } from "./primitives.tsx";
 import { blockLabel, formatAnchorLabel } from "@arthurnw/scratchpad-core/format";
-import type { ScratchpadAnnotation, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
+import type {
+  AnnotationAnchor,
+  ScratchpadAnnotation,
+  ScratchpadBlock,
+} from "@arthurnw/scratchpad-core/schema";
 
 type StatusFilter = "open" | "done" | "all";
 type AuthorFilter = "all" | "user" | "agent";
@@ -33,7 +37,10 @@ interface NotesSidebarProps {
     images?: string[],
   ) => Promise<void>;
   onAddDocumentNote: (point?: { x: number; y: number }) => void;
-  onJumpToBlock: (blockId: string) => void;
+  onJumpToBlock: (blockId: string, anchor?: AnnotationAnchor) => void;
+  hoveredAnnotationId?: string | null;
+  focusedAnnotationId?: string | null;
+  onHoverAnnotation?: (id: string | null) => void;
   onClose: () => void;
 }
 
@@ -64,6 +71,9 @@ export function NotesSidebar({
   onEditReply,
   onAddDocumentNote,
   onJumpToBlock,
+  hoveredAnnotationId,
+  focusedAnnotationId,
+  onHoverAnnotation,
   onClose,
 }: NotesSidebarProps) {
   const { transport, onToastError } = useScratchpadAdapter();
@@ -524,20 +534,28 @@ export function NotesSidebar({
             const isEditingNote =
               editingTarget?.kind === "note" && editingTarget.noteId === note.id;
 
+            const isActive =
+              hoveredAnnotationId === note.id || focusedAnnotationId === note.id;
+
             return (
               <div
                 key={note.id}
-                className={`group rounded-lg border text-xs transition-colors ${
-                  note.resolved
-                    ? "border-border/50 bg-background/50 text-muted-foreground"
-                    : "border-border bg-background shadow-2xs"
+                data-sidebar-note-id={note.id}
+                onMouseEnter={() => onHoverAnnotation?.(note.id)}
+                onMouseLeave={() => onHoverAnnotation?.(null)}
+                className={`group rounded-lg border text-xs transition-all ${
+                  isActive
+                    ? "border-primary/70 bg-background ring-2 ring-primary/30 shadow-xs"
+                    : note.resolved
+                      ? "border-border/50 bg-background/50 text-muted-foreground"
+                      : "border-border bg-background shadow-2xs"
                 }`}
               >
                 <div className="p-2.5">
                   <div className="mb-1 flex items-start justify-between gap-1">
                     <button
                       type="button"
-                      onClick={() => onJumpToBlock(note.blockId)}
+                      onClick={() => onJumpToBlock(note.blockId, note.anchor)}
                       className="min-w-0 flex-1 text-left"
                     >
                       <div className="flex items-center gap-1.5">

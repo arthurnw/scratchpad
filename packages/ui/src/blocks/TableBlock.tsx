@@ -3,6 +3,12 @@ import { Button } from "../primitives.tsx";
 import { Icon } from "../primitives.tsx";
 import { Input } from "../primitives.tsx";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
+import {
+  AnchorNotePin,
+  anchorKey,
+  getAnchorState,
+  useAnnotationUi,
+} from "../AnchorNotePin.tsx";
 
 type TableBlockData = Extract<ScratchpadBlock, { type: "table" }>;
 
@@ -27,6 +33,7 @@ export function TableBlock({
   onEditRows,
   onAnnotate,
 }: TableBlockProps) {
+  const annotationUi = useAnnotationUi();
   const [query, setQuery] = useState("");
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
@@ -136,10 +143,27 @@ export function TableBlock({
                 firstVal !== null && firstVal !== undefined
                   ? String(firstVal).slice(0, 60)
                   : undefined;
+              const rowAnchor: AnnotationAnchor = {
+                kind: "row",
+                rowIndex: originalIndex,
+                label: rowLabel,
+              };
+              const { hasNotes, isHighlighted } = getAnchorState(
+                annotationUi,
+                block.id,
+                rowAnchor,
+              );
               return (
                 <tr
                   key={originalIndex}
-                  className="group hover:bg-muted/30"
+                  data-scratchpad-anchor={anchorKey(rowAnchor)}
+                  className={`group transition-colors ${
+                    isHighlighted
+                      ? "bg-primary/10"
+                      : hasNotes
+                        ? "bg-primary/[0.03] hover:bg-primary/[0.06]"
+                        : "hover:bg-muted/30"
+                  }`}
                 >
                   {block.columns.map((col) => {
                     const val = row[col.key];
@@ -249,7 +273,8 @@ export function TableBlock({
                     );
                   })}
                   <td className="px-1 text-right">
-                    <div className="inline-flex items-center gap-0.5">
+                    <div className="inline-flex items-center gap-1">
+                      <AnchorNotePin blockId={block.id} anchor={rowAnchor} />
                       {editMode && onEditRows && (
                         <Button
                           type="button"

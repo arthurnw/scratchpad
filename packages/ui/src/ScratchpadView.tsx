@@ -13,6 +13,7 @@ import {
 import { Button, Icon } from "./primitives.tsx";
 import {
   blockLabel,
+  formatAnchorLabel,
   formatAnnotationsForChat,
   formatSingleEditForChat,
 } from "@arthurnw/scratchpad-core/format";
@@ -29,6 +30,7 @@ import {
   type ScratchpadPrefsPatch,
 } from "@arthurnw/scratchpad-core/schema";
 import { AnnotationThread } from "./AnnotationThread";
+import { AnnotationUiProvider, anchorKey } from "./AnchorNotePin.tsx";
 import { BlockMenuButton } from "./BlockMenuButton.tsx";
 import { BlockShell, type AnnotationDisplayMode } from "./BlockShell";
 import {
@@ -191,8 +193,39 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
   );
   const [sending, setSending] = useState(false);
   const [noteJumpIndex, setNoteJumpIndex] = useState(0);
+  const [hoveredAnnotationId, setHoveredAnnotationId] = useState<string | null>(
+    null,
+  );
+  const [focusedAnnotationId, setFocusedAnnotationId] = useState<string | null>(
+    null,
+  );
+  const [anchorPopover, setAnchorPopover] = useState<{
+    blockId: string;
+    anchor: AnnotationAnchor;
+    left: number;
+    top: number;
+  } | null>(null);
+  const anchorPopoverRef = useRef<HTMLDivElement>(null);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const railSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!anchorPopover) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (anchorPopoverRef.current?.contains(e.target as Node)) return;
+      setAnchorPopover(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAnchorPopover(null);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [anchorPopover]);
 
   // Load per-machine preferences directly from prefs.json via adapter
   useEffect(() => {
@@ -932,19 +965,71 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
     }
   }
 
-  function handleJumpToBlock(blockId: string) {
+  function handlePinClick(
+    blockId: string,
+    anchor: AnnotationAnchor,
+    notes: ScratchpadDocument["annotations"],
+    anchorEl: HTMLElement,
+  ) {
+    if (annotationMode === "sidebar" && sidebarOpen && notes.length > 0) {
+      const targetId = notes[0].id;
+      setFocusedAnnotationId(targetId);
+      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = setTimeout(() => {
+        setFocusedAnnotationId((cur) => (cur === targetId ? null : cur));
+      }, 1800);
+      const sidebarCard = document.querySelector(
+        `[data-sidebar-note-id="${CSS.escape(targetId)}"]`,
+      );
+      sidebarCard?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      return;
+    }
+
+    const targetKey = anchorKey(anchor);
+    if (
+      anchorPopover &&
+      anchorPopover.blockId === blockId &&
+      anchorKey(anchorPopover.anchor) === targetKey
+    ) {
+      setAnchorPopover(null);
+      return;
+    }
+
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
+    const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+    const width = Math.min(340, vw - 24);
+    const rect = anchorEl.getBoundingClientRect();
+    const left = Math.max(12, Math.min(vw - width - 12, rect.right - width));
+    const preferredTop = rect.bottom + 6;
+    const top =
+      preferredTop + 260 > vh && rect.top > 280
+        ? Math.max(12, rect.top - 260)
+        : Math.max(12, preferredTop);
+    setAnchorPopover({ blockId, anchor, left, top });
+  }
+
+  function handleJumpToBlock(blockId: string, anchor?: AnnotationAnchor) {
     const root = scrollContainerRef.current;
     if (!root) return;
     if (blockId === "__canvas__") {
       root.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
-    const el = root.querySelector(`[data-scratchpad-block="${CSS.escape(blockId)}"]`);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-      el.classList.add("ring-2", "ring-primary");
+    const blockEl = root.querySelector(
+      `[data-scratchpad-block="${CSS.escape(blockId)}"]`,
+    );
+    const aKey = anchor ? anchorKey(anchor) : "block";
+    const targetEl =
+      aKey !== "block" && blockEl
+        ? blockEl.querySelector(
+            `[data-scratchpad-anchor="${CSS.escape(aKey)}"]`,
+          ) ?? blockEl
+        : blockEl;
+    if (targetEl) {
+      targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      targetEl.classList.add("ring-2", "ring-primary");
       setTimeout(() => {
-        el.classList.remove("ring-2", "ring-primary");
+        targetEl.classList.remove("ring-2", "ring-primary");
       }, 1200);
     }
   }
@@ -2090,6 +2175,17 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       )}
 
       {/* Main area + optional Plannotator-style Notes Sidebar */}
+      <AnnotationUiProvider
+        value={{
+          annotations: doc.annotations,
+          annotationMode,
+          sidebarOpen: showSidebar,
+          hoveredAnnotationId,
+          setHoveredAnnotationId,
+          focusedAnnotationId,
+          onPinClick: handlePinClick,
+        }}
+      >
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {isMyNotesTab && PersonalNotesComp ? (
           <div className="min-h-0 flex-1 overflow-hidden">
@@ -2318,10 +2414,100 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               openComposer("__canvas__", { kind: "block" }, point)
             }
             onJumpToBlock={handleJumpToBlock}
+            hoveredAnnotationId={hoveredAnnotationId}
+            focusedAnnotationId={focusedAnnotationId}
+            onHoverAnnotation={setHoveredAnnotationId}
             onClose={() => setSidebarOpen(false)}
           />
         )}
       </div>
+      </AnnotationUiProvider>
+
+      {/* Item-scoped anchored note popover (opens when clicking a note pin on an item) */}
+      {anchorPopover && (() => {
+        const targetKey = anchorKey(anchorPopover.anchor);
+        const scopedNotes = doc.annotations.filter(
+          (a) =>
+            a.blockId === anchorPopover.blockId &&
+            anchorKey(a.anchor) === targetKey &&
+            (showResolved || !a.resolved),
+        );
+        const targetBlock = blocksById.get(anchorPopover.blockId);
+        const targetLabel =
+          formatAnchorLabel(anchorPopover.anchor) ??
+          blockLabel(targetBlock, anchorPopover.blockId);
+        return (
+          <div
+            ref={anchorPopoverRef}
+            style={{
+              left: anchorPopover.left,
+              top: anchorPopover.top,
+              width: "min(340px, calc(100vw - 24px))",
+            }}
+            className="fixed z-50 max-h-[60vh] overflow-y-auto rounded-lg border border-border bg-popover p-2.5 text-popover-foreground shadow-xl"
+          >
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="truncate text-[11px] font-medium text-muted-foreground">
+                {targetLabel}
+              </span>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-5 gap-1 px-1.5 text-[10px] text-muted-foreground hover:text-foreground"
+                  onClick={() => {
+                    const { blockId, anchor, left, top } = anchorPopover;
+                    setAnchorPopover(null);
+                    openComposer(blockId, anchor, { x: left, y: top });
+                  }}
+                >
+                  <Icon name="MessageSquarePlus" className="size-2.5" />
+                  Add
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setAnchorPopover(null)}
+                  className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label="Close notes popover"
+                >
+                  <Icon name="X" className="size-3" />
+                </button>
+              </div>
+            </div>
+            {scopedNotes.length === 0 ? (
+              <p className="py-2 text-center text-xs text-muted-foreground">
+                No open notes on this item.
+              </p>
+            ) : (
+              <AnnotationThread
+                threadId={threadId}
+                annotations={scopedNotes}
+                showResolved={showResolved}
+                onResolve={(id, resolved) =>
+                  void handleResolveAnnotation(id, resolved)
+                }
+                onDelete={(id) => void handleDeleteAnnotation(id)}
+                onReply={(id, body, images) =>
+                  handleReplyAnnotation(id, body, images)
+                }
+                onEdit={
+                  transport.updateAnnotation
+                    ? (id, body, images) =>
+                        handleEditAnnotation(id, body, images)
+                    : undefined
+                }
+                onEditReply={
+                  transport.updateAnnotationReply
+                    ? (id, replyId, body, images) =>
+                        handleEditAnnotationReply(id, replyId, body, images)
+                    : undefined
+                }
+              />
+            )}
+          </div>
+        );
+      })()}
 
       {/* Anchored floating note composer — never jumps to the bottom of the page */}
       {composeReq && (

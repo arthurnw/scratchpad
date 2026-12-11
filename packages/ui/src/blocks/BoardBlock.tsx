@@ -2,6 +2,12 @@ import { useState } from "react";
 import { Button } from "../primitives.tsx";
 import { Icon } from "../primitives.tsx";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
+import {
+  AnchorNotePin,
+  anchorKey,
+  getAnchorState,
+  useAnnotationUi,
+} from "../AnchorNotePin.tsx";
 
 type BoardBlockData = Extract<ScratchpadBlock, { type: "board" }>;
 
@@ -28,6 +34,7 @@ export function BoardBlock({
   onMoveCard,
   onAnnotate,
 }: BoardBlockProps) {
+  const annotationUi = useAnnotationUi();
   const [dragCardId, setDragCardId] = useState<string | null>(null);
   const [overColId, setOverColId] = useState<string | null>(null);
 
@@ -77,9 +84,21 @@ export function BoardBlock({
             </div>
 
             <div className="flex flex-1 flex-col gap-2">
-              {col.cards.map((card, idx) => (
+              {col.cards.map((card, idx) => {
+                const cardAnchor: AnnotationAnchor = {
+                  kind: "item",
+                  itemId: card.id,
+                  label: card.title,
+                };
+                const { hasNotes, isHighlighted } = getAnchorState(
+                  annotationUi,
+                  block.id,
+                  cardAnchor,
+                );
+                return (
                 <div
                   key={card.id}
+                  data-scratchpad-anchor={anchorKey(cardAnchor)}
                   draggable
                   onDragStart={() => setDragCardId(card.id)}
                   onDragEnd={() => {
@@ -101,7 +120,13 @@ export function BoardBlock({
                     setDragCardId(null);
                     setOverColId(null);
                   }}
-                  className={`group/card cursor-grab rounded-md border border-border/70 bg-card p-2.5 shadow-2xs transition hover:border-border active:cursor-grabbing ${
+                  className={`group/card cursor-grab rounded-md border bg-card p-2.5 shadow-2xs transition hover:border-border active:cursor-grabbing ${
+                    isHighlighted
+                      ? "border-primary bg-primary/10 ring-1 ring-primary/40"
+                      : hasNotes
+                        ? "border-primary/40"
+                        : "border-border/70"
+                  } ${
                     dragCardId === card.id ? "opacity-50" : ""
                   }`}
                 >
@@ -109,22 +134,19 @@ export function BoardBlock({
                     <div className="text-xs font-medium leading-snug text-foreground">
                       {card.title}
                     </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="size-5 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/card:opacity-100"
-                      aria-label={`Note on ${card.title}`}
-                      onClick={() =>
-                        onAnnotate({
-                          kind: "item",
-                          itemId: card.id,
-                          label: card.title,
-                        })
-                      }
-                    >
-                      <Icon name="MessageSquarePlus" className="size-3" />
-                    </Button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <AnchorNotePin blockId={block.id} anchor={cardAnchor} />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-5 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/card:opacity-100"
+                        aria-label={`Note on ${card.title}`}
+                        onClick={() => onAnnotate(cardAnchor)}
+                      >
+                        <Icon name="MessageSquarePlus" className="size-3" />
+                      </Button>
+                    </div>
                   </div>
                   {card.detail && (
                     <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
@@ -173,7 +195,8 @@ export function BoardBlock({
                     )}
                   </div>
                 </div>
-              ))}
+                );
+              })}
 
               {col.cards.length === 0 && (
                 <div className="flex flex-1 items-center justify-center rounded-md border border-dashed border-border/60 py-6 text-[11px] text-muted-foreground">
