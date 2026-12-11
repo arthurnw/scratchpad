@@ -348,6 +348,12 @@ describe("ScratchpadStore", () => {
     assert.equal(updated.pendingEdits.length, 1);
     assert.equal(updated.tasks[0].status, "done");
 
+    // Reverting the same task back to its original status drops the no-op pending edit
+    const reverted = store.updateTask("thr_8", t1.id, { status: "todo" }, false);
+    assert.equal(reverted.pendingEdits.length, 0);
+    // Mark done again for the rest of the test
+    store.updateTask("thr_8", t1.id, { status: "done" }, false);
+
     const reordered = store.reorderTasks("thr_8", [t2.id, t1.id], false);
     assert.equal(reordered.tasks[0].id, t2.id);
 

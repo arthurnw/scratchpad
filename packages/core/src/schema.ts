@@ -478,6 +478,7 @@ export type ScratchpadAnnotation = z.infer<typeof ScratchpadAnnotationSchema>;
 export const ScratchpadPendingEditSchema = z.object({
   id: z.string().min(1).max(120),
   target: z.string().min(1).max(200),
+  coalesceKey: z.string().max(200).optional(),
   summary: z.string().min(1).max(500),
   before: z.string().max(2000).optional(),
   after: z.string().max(2000).optional(),

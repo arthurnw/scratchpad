@@ -307,24 +307,37 @@ export class ScratchpadStore {
 
   private pushEdit(
     existing: ScratchpadDocument,
-    edit: Omit<ScratchpadPendingEdit, "id" | "createdAt">,
-    coalesceTarget?: string,
+    edit: Omit<ScratchpadPendingEdit, "id" | "createdAt" | "coalesceKey">,
+    coalesceKey?: string,
   ): ScratchpadPendingEdit[] {
     const entry: ScratchpadPendingEdit = {
       id: `edit_${randomUUID().slice(0, 8)}`,
       target: edit.target,
+      ...(coalesceKey ? { coalesceKey } : {}),
       summary: edit.summary,
       ...(edit.before !== undefined ? { before: edit.before.slice(0, 2000) } : {}),
       ...(edit.after !== undefined ? { after: edit.after.slice(0, 2000) } : {}),
       createdAt: new Date().toISOString(),
     };
     const list = [...(existing.pendingEdits ?? [])];
-    if (coalesceTarget) {
-      const idx = list.findIndex((e) => e.target === coalesceTarget);
+    if (coalesceKey) {
+      const idx = list.findIndex(
+        (e) => (e.coalesceKey ?? e.target) === coalesceKey,
+      );
       if (idx >= 0) {
+        const origBefore = list[idx].before;
+        // If user reverted back to the original value, drop the no-op edit
+        if (
+          origBefore !== undefined &&
+          entry.after !== undefined &&
+          origBefore === entry.after
+        ) {
+          list.splice(idx, 1);
+          return list;
+        }
         list[idx] = {
           ...entry,
-          ...(list[idx].before !== undefined ? { before: list[idx].before } : {}),
+          ...(origBefore !== undefined ? { before: origBefore } : {}),
         };
         return list;
       }
@@ -368,6 +381,8 @@ export class ScratchpadStore {
       {
         target: `checklist (${blockId})`,
         summary: `Changed "${foundTitle}" status: ${prevStatus} → ${status}`,
+        before: prevStatus,
+        after: status,
       },
       `checklist (${blockId})::${itemId}`,
     );
@@ -1074,6 +1089,10 @@ export class ScratchpadStore {
         parts.push(`renamed "${before}" → "${after}"`);
       }
       if (patch.status !== undefined && patch.status !== task.status) {
+        if (before === undefined) {
+          before = task.status;
+          after = patch.status;
+        }
         parts.push(`status ${task.status} → ${patch.status}`);
         next.status = patch.status;
       }
