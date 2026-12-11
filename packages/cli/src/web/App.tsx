@@ -7,8 +7,8 @@ import {
 import type { SelectedLineRange } from "@pierre/diffs";
 import { File as PierreFile, PatchDiff } from "@pierre/diffs/react";
 import * as LucideIcons from "lucide-react";
-import { marked } from "marked";
 import { useMemo, useState } from "react";
+import { MarkdownWithMermaid } from "./MarkdownWithMermaid.tsx";
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -186,22 +186,6 @@ function createHttpTransport(): ScratchpadTransport {
   };
 }
 
-function StandaloneMarkdown({
-  content,
-  className,
-}: {
-  content: string;
-  className?: string;
-}) {
-  const html = useMemo(() => String(marked.parse(content)), [content]);
-  return (
-    <div
-      className={className}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
-  );
-}
-
 function StandaloneDiff({
   patch,
   path: filePath,
@@ -302,7 +286,7 @@ export function App() {
     return {
       transport: createHttpTransport(),
       renderers: {
-        Markdown: StandaloneMarkdown,
+        Markdown: MarkdownWithMermaid,
         Diff: StandaloneDiff,
         Code: StandaloneCode,
         Icon: StandaloneIcon,

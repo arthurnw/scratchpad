@@ -10,10 +10,10 @@ import {
   type ScratchpadTransport,
 } from "@arthurnw/scratchpad-ui";
 import * as LucideIcons from "lucide-react";
-import { marked } from "marked";
 import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./app.css";
+import { MarkdownWithMermaid } from "./MarkdownWithMermaid.tsx";
 
 function readEmbeddedSnapshot(): ScratchpadExportSnapshot | null {
   const el = document.getElementById("__SCRATCHPAD_SNAPSHOT__");
@@ -23,17 +23,6 @@ function readEmbeddedSnapshot(): ScratchpadExportSnapshot | null {
   } catch {
     return null;
   }
-}
-
-function ExportMarkdown({
-  content,
-  className,
-}: {
-  content: string;
-  className?: string;
-}) {
-  const html = useMemo(() => String(marked.parse(content)), [content]);
-  return <div className={className} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 function ExportCode({
@@ -393,7 +382,7 @@ function ExportApp({ snapshot }: { snapshot: ScratchpadExportSnapshot }) {
     return {
       transport: createInMemoryTransport(snapshot),
       renderers: {
-        Markdown: ExportMarkdown,
+        Markdown: MarkdownWithMermaid,
         Diff: ExportDiff,
         Code: ExportCode,
         Icon: ExportIcon,
