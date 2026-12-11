@@ -625,4 +625,24 @@ describe("Scratchpad MCP Server (stdio)", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("serves /favicon.svg with image/svg+xml content type and links it from index.html", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sp-favicon-"));
+    const ctx = createStandaloneContext({ dataDir: path.join(tmp, "data"), workspaceRoot: tmp });
+    try {
+      const app = createHttpApp(ctx);
+      const htmlRes = await app.request("/");
+      assert.equal(htmlRes.status, 200);
+      assert.ok((await htmlRes.text()).includes('href="/favicon.svg"'));
+
+      const iconRes = await app.request("/favicon.svg");
+      assert.equal(iconRes.status, 200);
+      assert.equal(iconRes.headers.get("content-type"), "image/svg+xml");
+      const svg = await iconRes.text();
+      assert.ok(svg.includes("<svg") && svg.includes("</svg>"));
+    } finally {
+      ctx.db.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

@@ -1166,7 +1166,7 @@ export function createHttpApp(
     if (!fs.existsSync(finalFile)) {
       return c.text("Standalone UI not built yet. Run `npm run build`.", 404);
     }
-    const ext = path.extname(finalFile);
+    const ext = path.extname(finalFile).toLowerCase();
     const ct =
       ext === ".html"
         ? "text/html; charset=utf-8"
@@ -1174,7 +1174,19 @@ export function createHttpApp(
           ? "text/javascript; charset=utf-8"
           : ext === ".css"
             ? "text/css; charset=utf-8"
-            : "application/octet-stream";
+            : ext === ".svg"
+              ? "image/svg+xml"
+              : ext === ".ico"
+                ? "image/x-icon"
+                : ext === ".png"
+                  ? "image/png"
+                  : ext === ".webp"
+                    ? "image/webp"
+                    : ext === ".json"
+                      ? "application/json; charset=utf-8"
+                      : ext === ".woff2"
+                        ? "font/woff2"
+                        : "application/octet-stream";
     return new Response(fs.readFileSync(finalFile), {
       headers: { "Content-Type": ct },
     });
