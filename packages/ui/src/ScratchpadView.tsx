@@ -145,6 +145,9 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
   );
   const [settingsView, setSettingsView] = useState<"main" | "fonts" | "help">("main");
   const savedScrollTopRef = useRef<number | null>(null);
+  const lastPointerRef = useRef<{ x: number; y: number; ts: number } | null>(
+    null,
+  );
   const [annotationMode, setAnnotationMode] = useState<AnnotationDisplayMode>(
     DEFAULT_PREFS.annotationMode,
   );
@@ -1066,8 +1069,24 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
     anchor: AnnotationAnchor,
     point?: { x: number; y: number },
   ) {
+    let resolvedPoint = point;
+    if (!resolvedPoint) {
+      const recent = lastPointerRef.current;
+      if (recent && Date.now() - recent.ts < 350) {
+        resolvedPoint = { x: recent.x, y: recent.y };
+      } else if (scrollContainerRef.current) {
+        const blockEl = Array.from(
+          scrollContainerRef.current.querySelectorAll("[data-scratchpad-block]"),
+        ).find((el) => el.getAttribute("data-scratchpad-block") === blockId);
+        const rect = (blockEl ?? scrollContainerRef.current).getBoundingClientRect();
+        resolvedPoint = {
+          x: rect.left + rect.width / 2,
+          y: Math.max(72, Math.min(rect.top + 36, window.innerHeight - 240)),
+        };
+      }
+    }
     const scopeLabel = blockLabel(blocksById.get(blockId), blockId);
-    setComposeReq({ blockId, scopeLabel, anchor, point });
+    setComposeReq({ blockId, scopeLabel, anchor, point: resolvedPoint });
   }
 
   function captureRenderedDiagrams(): Record<string, string> {
@@ -1195,6 +1214,9 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       data-scratchpad-root={themeId}
       data-scratchpad-present={presentMode ? "true" : "false"}
       style={rootStyle}
+      onMouseDownCapture={(e) => {
+        lastPointerRef.current = { x: e.clientX, y: e.clientY, ts: Date.now() };
+      }}
       className="relative flex h-full flex-col overflow-hidden bg-background text-foreground"
     >
       {/* Floating exit button in Presentation mode */}
