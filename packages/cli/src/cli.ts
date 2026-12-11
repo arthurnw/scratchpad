@@ -185,11 +185,22 @@ if (rawCmd === "serve") {
 
 if (rawCmd === "mcp") {
   if (wantHelp) {
-    console.log("Usage: scratchpad mcp [--port 4319] [-s SESSION]");
+    console.log(
+      [
+        "Usage: scratchpad mcp [--port 4319] [-s SESSION] [--skip-if-env VAR]...",
+        "",
+        "Options:",
+        "  --port <n>            Local web UI port (default: 4319)",
+        "  -s, --session <id>    Default session ID",
+        "  --skip-if-env <VAR>   Connect as a silent 0-tool no-op if ENV var is set (repeatable).",
+        "                        Also honored when SCRATCHPAD_DISABLE_MCP=1.",
+      ].join("\n"),
+    );
     process.exit(0);
   }
   const port = Number(strFlag(parsed, "port") ?? "4319");
-  await runMcpServer({ port, sessionId });
+  const skipIfEnv = parsed.multiFlags.get("skip-if-env") ?? [];
+  await runMcpServer({ port, sessionId, skipIfEnv });
   await new Promise<void>((resolve) => {
     process.stdin.on("end", () => resolve());
     process.stdin.on("close", () => resolve());

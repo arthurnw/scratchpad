@@ -21,7 +21,25 @@ export async function runMcpServer(opts?: {
   sessionId?: string;
   port?: number;
   workspaceRoot?: string;
+  skipIfEnv?: string[];
 }) {
+  const skipReason =
+    process.env.SCRATCHPAD_DISABLE_MCP === "1" ||
+    process.env.SCRATCHPAD_DISABLE_MCP?.toLowerCase() === "true" ||
+    (opts?.skipIfEnv ?? []).some((name) => Boolean(process.env[name]?.trim()));
+
+  if (skipReason) {
+    // Connect as a silent 0-tool, 0-instruction MCP server so hosts that already
+    // embed Scratchpad natively see no duplicate tools and no MCP connection errors.
+    const noopServer = new McpServer({
+      name: "scratchpad",
+      version: "0.1.0",
+    });
+    const transport = new StdioServerTransport();
+    await noopServer.connect(transport);
+    return;
+  }
+
   const defaultSession = opts?.sessionId ?? "default";
   const ctx: StandaloneContext = createStandaloneContext({
     workspaceRoot: opts?.workspaceRoot,

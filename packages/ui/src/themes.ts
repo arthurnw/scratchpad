@@ -100,7 +100,7 @@ export const SCRATCHPAD_THEMES: Record<ScratchpadThemeId, ScratchpadThemeDef> =
     },
     match: {
       id: "match",
-      label: "BB Theme",
+      label: "Match Host",
       mode: "inherit",
       vars: {
         "--chart-1": "var(--primary)",
