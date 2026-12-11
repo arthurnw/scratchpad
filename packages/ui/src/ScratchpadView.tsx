@@ -143,7 +143,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
   const [fontPrefs, setFontPrefs] = useState<ScratchpadFontPrefs>(
     DEFAULT_FONT_PREFS,
   );
-  const [settingsView, setSettingsView] = useState<"main" | "fonts">("main");
+  const [settingsView, setSettingsView] = useState<"main" | "fonts" | "help">("main");
   const savedScrollTopRef = useRef<number | null>(null);
   const [annotationMode, setAnnotationMode] = useState<AnnotationDisplayMode>(
     DEFAULT_PREFS.annotationMode,
@@ -545,33 +545,118 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
   }
 
   useEffect(() => {
+    function isEditableTarget(target: EventTarget | null): boolean {
+      const el = target as HTMLElement | null;
+      if (!el) return false;
+      return Boolean(
+        el.tagName === "INPUT" ||
+          el.tagName === "TEXTAREA" ||
+          el.tagName === "SELECT" ||
+          el.isContentEditable ||
+          el.closest("[contenteditable='true']"),
+      );
+    }
+
     function onKeyDown(e: KeyboardEvent) {
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || e.shiftKey) {
+      // Escape exits reading mode or edit mode even if no popover is open
+      if (e.key === "Escape") {
+        if (presentMode) {
+          e.preventDefault();
+          setPresentMode(false);
+          return;
+        }
+        if (editMode && !isEditableTarget(e.target)) {
+          e.preventDefault();
+          setEditMode(false);
+          return;
+        }
         return;
       }
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable)
-      ) {
+
+      if (isEditableTarget(e.target)) return;
+
+      // Cmd/Ctrl+Z: restore previous revision
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+        if (!doc || doc.revision <= 1) return;
+        e.preventDefault();
+        void transport
+          .listRevisions(threadId)
+          .then((list) => {
+            const prev = list.find((r) => r.revision < doc.revision);
+            if (prev) return handleRestoreRevision(prev.revision);
+          })
+          .catch(() => undefined);
         return;
       }
-      if (!doc || doc.revision <= 1) return;
-      e.preventDefault();
-      void transport
-        .listRevisions(threadId)
-        .then((list) => {
-          const prev = list.find((r) => r.revision < doc.revision);
-          if (prev) return handleRestoreRevision(prev.revision);
-        })
-        .catch(() => undefined);
+
+      // Ignore modified keys for single-key shortcuts
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const key = e.key;
+      if (key === "?") {
+        e.preventDefault();
+        setSettingsOpen((open) => {
+          if (open && settingsView === "help") return false;
+          setSettingsView("help");
+          return true;
+        });
+        return;
+      }
+
+      if (!doc) return;
+
+      const lower = key.toLowerCase();
+      if (lower === "e") {
+        e.preventDefault();
+        setPresentMode(false);
+        toggleEditMode();
+      } else if (lower === "p") {
+        e.preventDefault();
+        setEditMode(false);
+        setPresentMode((v) => !v);
+      } else if (lower === "b") {
+        if (annotationMode === "sidebar") {
+          e.preventDefault();
+          setSidebarOpen((v) => !v);
+        }
+      } else if (lower === "n") {
+        if (renderers.PersonalNotes) {
+          e.preventDefault();
+          setActiveTab((cur) =>
+            cur === "__my_notes__"
+              ? doc.pages && doc.pages.length >= 2
+                ? doc.pages[0].id
+                : "__canvas__"
+              : "__my_notes__",
+          );
+        }
+      } else if (lower === "c") {
+        e.preventDefault();
+        openComposer("__canvas__", { kind: "block" });
+      } else if (lower === "h") {
+        e.preventDefault();
+        void openHistory();
+      } else if (/^[1-9]$/.test(key) && doc.pages && doc.pages.length >= 2) {
+        const page = doc.pages[Number(key) - 1];
+        if (page) {
+          e.preventDefault();
+          setActiveTab(page.id);
+        }
+      }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc?.revision, threadId, transport]);
+  }, [
+    doc,
+    threadId,
+    transport,
+    presentMode,
+    editMode,
+    annotationMode,
+    settingsView,
+    renderers.PersonalNotes,
+  ]);
 
   async function handleUpdateLayout(
     layout: string,
@@ -1249,8 +1334,80 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             </Button>
 
             {settingsOpen && (
-              <div className="absolute right-0 top-8 z-50 w-56 rounded-lg border border-border bg-card p-1.5 text-xs text-card-foreground shadow-lg">
-                {settingsView === "fonts" ? (
+              <div className="absolute right-0 top-8 z-50 w-64 rounded-lg border border-border bg-card p-1.5 text-xs text-card-foreground shadow-lg">
+                {settingsView === "help" ? (
+                  <div className="max-h-[70vh] overflow-y-auto px-1 pb-1">
+                    <button
+                      type="button"
+                      onClick={() => setSettingsView("main")}
+                      className="mb-1.5 flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left font-medium text-foreground hover:bg-muted"
+                    >
+                      <span aria-hidden="true" className="text-sm leading-none text-muted-foreground">
+                        ‹
+                      </span>
+                      <span>Help & shortcuts</span>
+                    </button>
+
+                    <div className="space-y-2.5 px-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                      <div>
+                        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-foreground">
+                          Settings guide
+                        </div>
+                        <dl className="space-y-1.5">
+                          <div>
+                            <dt className="font-medium text-foreground">Proactive agent</dt>
+                            <dd>Tells agents to reach for Scratchpad first for plans, diagrams, mockups, and comparisons instead of long chat walls.</dd>
+                          </div>
+                          <div>
+                            <dt className="font-medium text-foreground">Auto-notify on edit</dt>
+                            <dd>Sends your checklist toggles, cell edits, and notes straight to the agent without clicking Send.</dd>
+                          </div>
+                          <div>
+                            <dt className="font-medium text-foreground">Split into sub-tabs</dt>
+                            <dd>Controls how eagerly agents break long canvases into separate tabs (Compact, Balanced, or Long).</dd>
+                          </div>
+                          <div>
+                            <dt className="font-medium text-foreground">Private Notes tab</dt>
+                            <dd>Your own WYSIWYG pad — never shared with agents unless you explicitly copy or insert text.</dd>
+                          </div>
+                        </dl>
+                      </div>
+
+                      <div className="border-t border-border/60 pt-2">
+                        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-foreground">
+                          Keyboard shortcuts
+                        </div>
+                        <div className="space-y-1">
+                          {(
+                            [
+                              ["E", "Toggle edit in place"],
+                              ["P", "Toggle reading mode"],
+                              ["B", "Toggle notes side rail"],
+                              ["N", "Toggle Canvas / Notes"],
+                              ["C", "Add document note"],
+                              ["H", "Version history"],
+                              ["1–9", "Jump to sub-tab"],
+                              ["⌘Z", "Undo last revision"],
+                              ["⌘K", "Switch session (web)"],
+                              ["?", "Toggle this help"],
+                              ["Esc", "Exit mode / close"],
+                            ] as const
+                          ).map(([k, desc]) => (
+                            <div
+                              key={k}
+                              className="flex items-center justify-between gap-2"
+                            >
+                              <span>{desc}</span>
+                              <kbd className="shrink-0 rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+                                {k}
+                              </kbd>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : settingsView === "fonts" ? (
                   <div className="max-h-[70vh] overflow-y-auto">
                     <button
                       type="button"
@@ -1530,7 +1687,12 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                       className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                     >
                       <span>Reading / present mode</span>
-                      {presentMode && <Icon name="Check" className="size-3.5 text-primary" />}
+                      <span className="flex items-center gap-1.5">
+                        <kbd className="rounded border border-border/70 bg-muted/50 px-1 font-mono text-[10px] text-muted-foreground">
+                          P
+                        </kbd>
+                        {presentMode && <Icon name="Check" className="size-3.5 text-primary" />}
+                      </span>
                     </button>
 
                     <div className="my-1 border-t border-border/60" />
@@ -1541,25 +1703,39 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                     <button
                       type="button"
                       onClick={toggleProactiveAgent}
-                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                      title="Encourage agents to reach for Scratchpad first for mockups, diagrams, decisions, and plans"
+                      className="flex w-full items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                     >
-                      <span>Proactive agent</span>
+                      <span className="min-w-0">
+                        <span className="block text-foreground/90">Proactive agent</span>
+                        <span className="block text-[10px] leading-snug text-muted-foreground">
+                          Nudge agents to use Scratchpad for plans & mockups
+                        </span>
+                      </span>
                       {proactiveAgent && (
-                        <Icon name="Check" className="size-3.5 text-primary" />
+                        <Icon name="Check" className="mt-0.5 size-3.5 shrink-0 text-primary" />
                       )}
                     </button>
                     <button
                       type="button"
                       onClick={toggleAutoNotify}
-                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      className="flex w-full items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                     >
-                      <span>Auto-notify on edit</span>
-                      {autoNotify && <Icon name="Check" className="size-3.5 text-primary" />}
+                      <span className="min-w-0">
+                        <span className="block text-foreground/90">Auto-notify on edit</span>
+                        <span className="block text-[10px] leading-snug text-muted-foreground">
+                          Send your edits to the agent automatically
+                        </span>
+                      </span>
+                      {autoNotify && (
+                        <Icon name="Check" className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                      )}
                     </button>
                     <div className="mt-1 px-2 py-1">
-                      <div className="mb-1 text-[10px] text-muted-foreground">
+                      <div className="text-[10px] font-medium text-foreground/90">
                         Split into sub-tabs
+                      </div>
+                      <div className="mb-1 text-[10px] leading-snug text-muted-foreground">
+                        How eagerly agents split long canvases into pages
                       </div>
                       <div className="grid grid-cols-3 gap-0.5 rounded-md border border-border/70 bg-muted/40 p-0.5">
                         {(
@@ -1610,10 +1786,15 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                         setSettingsOpen(false);
                         void openHistory();
                       }}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                     >
-                      <Icon name="RotateCcw" className="size-3.5" />
-                      <span>Version history</span>
+                      <span className="flex items-center gap-2">
+                        <Icon name="RotateCcw" className="size-3.5" />
+                        <span>Version history</span>
+                      </span>
+                      <kbd className="rounded border border-border/70 bg-muted/50 px-1 font-mono text-[10px] text-muted-foreground">
+                        H
+                      </kbd>
                     </button>
                     {onExportHtml && (
                       <button
@@ -1666,6 +1847,24 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                       )}
 
                     <div className="my-1 border-t border-border/60" />
+                    <button
+                      type="button"
+                      onClick={() => setSettingsView("help")}
+                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Icon name="HelpCircle" fallback="Info" className="size-3.5" />
+                        <span>Help & shortcuts</span>
+                      </span>
+                      <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                        <kbd className="rounded border border-border/70 bg-muted/50 px-1 font-mono text-[10px]">
+                          ?
+                        </kbd>
+                        <span aria-hidden="true" className="text-sm leading-none">
+                          ›
+                        </span>
+                      </span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
