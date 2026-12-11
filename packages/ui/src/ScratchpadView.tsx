@@ -122,9 +122,11 @@ function PencilSvg({ className = "size-3.5" }: { className?: string }) {
 
 interface ScratchpadViewProps {
   threadId: string;
+  /** Optional host-provided controls rendered in the header rail (e.g. standalone session picker). */
+  headerActions?: React.ReactNode;
 }
 
-export function ScratchpadView({ threadId }: ScratchpadViewProps) {
+export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps) {
   const {
     transport,
     renderers,
@@ -880,11 +882,14 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                 )}
               </button>
             </div>
-            <span className="text-[10px] text-muted-foreground">
-              {activeTab === "__my_notes__"
-                ? "Private · hidden from agents"
-                : "Shared with agent"}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] text-muted-foreground">
+                {activeTab === "__my_notes__"
+                  ? "Private · hidden from agents"
+                  : "Shared with agent"}
+              </span>
+              {headerActions}
+            </div>
           </div>
         )}
         {activeTab === "__my_notes__" && PersonalNotesComp ? (
@@ -1222,6 +1227,9 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
               <Icon name="Columns2" className="size-3.5" />
             </Button>
           )}
+
+          {/* Host-provided header actions (e.g. standalone session picker) */}
+          {headerActions}
 
           {/* Settings popover menu (Theme, Show annotations, Clear) */}
           <div ref={settingsRef} className="relative">

@@ -16,7 +16,7 @@ import type { SelectedLineRange } from "@pierre/diffs";
 import { File as PierreFile, PatchDiff } from "@pierre/diffs/react";
 import * as LucideIcons from "lucide-react";
 import { marked } from "marked";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -299,6 +299,235 @@ function StandaloneIcon({
   return <Comp className={className} />;
 }
 
+function formatRelativeTime(iso: string): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
+function workspaceBasename(ws: string | null): string | null {
+  if (!ws) return null;
+  const trimmed = ws.replace(/\/+$/, "");
+  const idx = trimmed.lastIndexOf("/");
+  return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
+}
+
+function SessionPickerButton({
+  sessions,
+  currentSessionId,
+  onSelect,
+}: {
+  sessions: SessionSummary[];
+  currentSessionId: string;
+  onSelect: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [activeIdx, setActiveIdx] = useState(0);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return sessions;
+    return sessions.filter((s) => {
+      const hay = [
+        s.id,
+        s.title,
+        s.subtitle ?? "",
+        s.agent ?? "",
+        s.workspace ?? "",
+        ...(s.tags ?? []),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [sessions, query]);
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [query, open]);
+
+  useEffect(() => {
+    if (open) {
+      requestAnimationFrame(() => inputRef.current?.focus());
+    } else {
+      setQuery("");
+    }
+  }, [open]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setOpen((v) => !v);
+      } else if (e.key === "Escape" && open) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [open]);
+
+  const handleSelect = (id: string) => {
+    onSelect(id);
+    setOpen(false);
+  };
+
+  const hasPendingElsewhere = sessions.some(
+    (s) => s.id !== currentSessionId && s.pendingRequestCount > 0,
+  );
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label="Switch scratchpad session"
+        title={`Switch session (${sessions.length}) · ⌘K`}
+        className={`relative inline-flex size-7 items-center justify-center rounded-md transition-colors ${
+          open
+            ? "bg-muted text-foreground"
+            : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+        }`}
+      >
+        <LucideIcons.Layers className="size-3.5" />
+        {hasPendingElsewhere && (
+          <span className="absolute right-1 top-1 size-1.5 rounded-full bg-amber-500" />
+        )}
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-8 z-50 w-72 overflow-hidden rounded-lg border border-border bg-card text-xs text-card-foreground shadow-lg">
+          <div className="flex items-center gap-1.5 border-b border-border px-2.5 py-2">
+            <LucideIcons.Search className="size-3.5 shrink-0 text-muted-foreground" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setActiveIdx((i) =>
+                    filtered.length > 0 ? (i + 1) % filtered.length : 0,
+                  );
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setActiveIdx((i) =>
+                    filtered.length > 0
+                      ? (i - 1 + filtered.length) % filtered.length
+                      : 0,
+                  );
+                } else if (e.key === "Enter" && filtered[activeIdx]) {
+                  e.preventDefault();
+                  handleSelect(filtered[activeIdx].id);
+                }
+              }}
+              placeholder="Switch session…"
+              className="min-w-0 flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
+            />
+            <kbd className="shrink-0 rounded border border-border bg-muted/60 px-1 py-0.5 font-mono text-[10px] text-muted-foreground">
+              ⌘K
+            </kbd>
+          </div>
+
+          <div className="max-h-[60vh] overflow-y-auto p-1">
+            {filtered.length === 0 ? (
+              <div className="px-2.5 py-4 text-center text-[11px] text-muted-foreground">
+                {sessions.length === 0
+                  ? "No sessions yet"
+                  : "No matching sessions"}
+              </div>
+            ) : (
+              filtered.map((s, idx) => {
+                const isCurrent = s.id === currentSessionId;
+                const isHighlighted = idx === activeIdx;
+                const ws = workspaceBasename(s.workspace);
+                const rel = formatRelativeTime(s.updatedAt);
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onMouseEnter={() => setActiveIdx(idx)}
+                    onClick={() => handleSelect(s.id)}
+                    className={`flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors ${
+                      isHighlighted ? "bg-muted" : "hover:bg-muted/60"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-medium text-foreground">
+                        {s.title || s.id}
+                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {s.pendingRequestCount > 0 && (
+                          <span
+                            className="size-1.5 rounded-full bg-amber-500"
+                            title={`${s.pendingRequestCount} pending access request(s)`}
+                          />
+                        )}
+                        {rel && (
+                          <span className="text-[10px] text-muted-foreground">
+                            {rel}
+                          </span>
+                        )}
+                        {isCurrent && (
+                          <LucideIcons.Check className="size-3 text-primary" />
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 truncate text-[10px] text-muted-foreground">
+                      <span className="truncate font-mono">{s.id}</span>
+                      {s.agent && (
+                        <>
+                          <span>·</span>
+                          <span className="shrink-0">{s.agent}</span>
+                        </>
+                      )}
+                      {ws && (
+                        <>
+                          <span>·</span>
+                          <span className="truncate">{ws}</span>
+                        </>
+                      )}
+                      <span>·</span>
+                      <span className="shrink-0">
+                        {s.blockCount} {s.blockCount === 1 ? "block" : "blocks"}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function readSessionFromLocation(): { id: string; explicit: boolean } {
   const params = new URLSearchParams(window.location.search);
   const raw = params.get("session")?.trim();
@@ -455,32 +684,6 @@ export function App() {
   return (
     <ScratchpadAdapterProvider adapter={adapter}>
       <div className="relative flex h-screen w-screen flex-col overflow-hidden">
-        {sessions.length > 1 && (
-          <div className="z-30 flex items-center gap-2 border-b border-border bg-card/80 px-3 py-1.5 text-xs text-foreground backdrop-blur">
-            <span className="shrink-0 font-medium text-muted-foreground">
-              Session
-            </span>
-            <select
-              aria-label="Switch scratchpad session"
-              value={sessionId}
-              onChange={(e) => selectSession(e.target.value)}
-              className="min-w-0 max-w-md flex-1 truncate rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              {!sessions.some((s) => s.id === sessionId) && (
-                <option value={sessionId}>{sessionId} (new)</option>
-              )}
-              {sessions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title || s.id} ({s.id}
-                  {s.agent ? ` · ${s.agent}` : ""})
-                </option>
-              ))}
-            </select>
-            <span className="shrink-0 text-[11px] text-muted-foreground">
-              {sessions.length} sessions
-            </span>
-          </div>
-        )}
         {pendingRequests.length > 0 && (
           <div className="z-40 flex flex-col gap-1.5 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-foreground">
             {pendingRequests.map((req) => (
@@ -523,7 +726,16 @@ export function App() {
           </div>
         )}
         <div className="min-h-0 flex-1 overflow-hidden">
-          <ScratchpadView threadId={sessionId} />
+          <ScratchpadView
+            threadId={sessionId}
+            headerActions={
+              <SessionPickerButton
+                sessions={sessions}
+                currentSessionId={sessionId}
+                onSelect={selectSession}
+              />
+            }
+          />
         </div>
         {toastMsg && (
           <div
