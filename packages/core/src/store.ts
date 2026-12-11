@@ -69,6 +69,50 @@ export class ScratchpadStore {
     }
   }
 
+  listSessions(): Array<{
+    id: string;
+    title: string;
+    blockCount: number;
+    taskCount: number;
+    openNoteCount: number;
+    revision: number;
+    updatedAt: string;
+  }> {
+    const rows = this.db
+      .prepare(
+        "SELECT thread_id, doc_json, updated_at FROM scratchpad_docs ORDER BY updated_at DESC",
+      )
+      .all() as Array<{ thread_id: string; doc_json: string; updated_at: string }>;
+    const out: Array<{
+      id: string;
+      title: string;
+      blockCount: number;
+      taskCount: number;
+      openNoteCount: number;
+      revision: number;
+      updatedAt: string;
+    }> = [];
+    for (const row of rows) {
+      try {
+        const parsed = ScratchpadDocumentSchema.safeParse(JSON.parse(row.doc_json));
+        if (!parsed.success) continue;
+        const d = parsed.data;
+        out.push({
+          id: d.threadId,
+          title: d.title,
+          blockCount: d.blocks.length,
+          taskCount: d.tasks.length,
+          openNoteCount: d.annotations.filter((a) => !a.resolved).length,
+          revision: d.revision,
+          updatedAt: d.updatedAt,
+        });
+      } catch {
+        // skip corrupt rows
+      }
+    }
+    return out;
+  }
+
   private save(doc: ScratchpadDocument): ScratchpadDocument {
     const validated = ScratchpadDocumentSchema.parse(doc);
     // Strip explicit undefined properties so BB's strict JSON RPC validator never rejects the return value

@@ -155,9 +155,82 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
     });
   });
 
+  // Sessions & surgical read/write endpoints
+  app.get("/api/sessions", (c) => c.json(ctx.store.listSessions()));
+
   // Document CRUD & mutations
   app.get("/api/doc/:id", (c) => {
     return c.json(ctx.store.get(c.req.param("id")));
+  });
+
+  app.get("/api/doc/:id/blocks", (c) => {
+    const doc = ctx.store.get(c.req.param("id"));
+    return c.json(doc?.blocks ?? []);
+  });
+
+  app.get("/api/doc/:id/blocks/:blockId", (c) => {
+    const doc = ctx.store.get(c.req.param("id"));
+    const block = doc?.blocks.find((b) => b.id === c.req.param("blockId"));
+    if (!block) return c.text("Block not found", 404);
+    return c.json(block);
+  });
+
+  app.put("/api/doc/:id/blocks/:blockId", async (c) => {
+    const id = c.req.param("id");
+    const blockId = c.req.param("blockId");
+    const raw = await c.req.json();
+    const block = ScratchpadBlockSchema.parse({ ...raw, id: blockId });
+    const doc = ctx.store.upsertBlock(id, { block });
+    emit(id, doc.revision, "agent", false);
+    return c.json(doc);
+  });
+
+  app.delete("/api/doc/:id/blocks/:blockId", (c) => {
+    const id = c.req.param("id");
+    const doc = ctx.store.removeBlock(id, c.req.param("blockId"));
+    if (!doc) return c.text("Scratchpad not found", 404);
+    emit(id, doc.revision, "agent", false);
+    return c.json(doc);
+  });
+
+  app.get("/api/doc/:id/layout", (c) => {
+    const doc = ctx.store.get(c.req.param("id"));
+    return c.json({ layout: doc?.layout ?? null });
+  });
+
+  app.get("/api/doc/:id/edits", (c) => {
+    const doc = ctx.store.get(c.req.param("id"));
+    return c.json(doc?.pendingEdits ?? []);
+  });
+
+  app.get("/api/doc/:id/annotations", (c) => {
+    const doc = ctx.store.get(c.req.param("id"));
+    const status = c.req.query("status") ?? "all";
+    const block = c.req.query("block");
+    const author = c.req.query("author");
+    const list = (doc?.annotations ?? []).filter((a) => {
+      if (status === "open" && a.resolved) return false;
+      if (status === "done" && !a.resolved) return false;
+      if (block && a.blockId !== block) return false;
+      if (author && a.author !== author) return false;
+      return true;
+    });
+    return c.json(list);
+  });
+
+  app.get("/api/doc/:id/annotations/:noteId", (c) => {
+    const doc = ctx.store.get(c.req.param("id"));
+    const note = doc?.annotations.find((a) => a.id === c.req.param("noteId"));
+    if (!note) return c.text("Annotation not found", 404);
+    return c.json(note);
+  });
+
+  app.get("/api/doc/:id/tasks/:taskId", (c) => {
+    const task = ctx.store
+      .listTasks(c.req.param("id"))
+      .find((t) => t.id === c.req.param("taskId"));
+    if (!task) return c.text("Task not found", 404);
+    return c.json(task);
   });
 
   app.post("/api/doc/:id/set", async (c) => {
