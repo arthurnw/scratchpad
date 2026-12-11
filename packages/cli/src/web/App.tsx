@@ -7,17 +7,19 @@ import {
 import { ScratchpadMermaid } from "@arthurnw/scratchpad-ui/mermaid";
 import { PersonalNotesEditor } from "@arthurnw/scratchpad-ui/personal-notes";
 import { slugifyFilename } from "@arthurnw/scratchpad-core/export";
+import type { SessionAccessRequest } from "@arthurnw/scratchpad-core/schema";
 import type { SelectedLineRange } from "@pierre/diffs";
 import { File as PierreFile, PatchDiff } from "@pierre/diffs/react";
 import * as LucideIcons from "lucide-react";
 import { marked } from "marked";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      "X-Scratchpad-Role": "user",
       ...(init?.headers ?? {}),
     },
   });
@@ -295,17 +297,63 @@ export function App() {
     kind: "ok" | "err";
     text: string;
   } | null>(null);
+  const [pendingRequests, setPendingRequests] = useState<SessionAccessRequest[]>([]);
 
   const sessionId = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get("session") || "default";
   }, []);
 
+  const showToast = useCallback((kind: "ok" | "err", text: string) => {
+    setToastMsg({ kind, text });
+    setTimeout(() => setToastMsg(null), 2600);
+  }, []);
+
+  const refreshRequests = useCallback(async () => {
+    try {
+      const list = await apiJson<SessionAccessRequest[]>(
+        `/api/sessions/${encodeURIComponent(sessionId)}/access-requests?status=pending`,
+      );
+      setPendingRequests(list);
+    } catch {
+      // ignore transient network errors
+    }
+  }, [sessionId]);
+
+  useEffect(() => {
+    void refreshRequests();
+    const es = new EventSource(
+      `/api/events?sessionId=${encodeURIComponent(sessionId)}`,
+    );
+    es.addEventListener("update", () => {
+      void refreshRequests();
+    });
+    return () => es.close();
+  }, [sessionId, refreshRequests]);
+
+  const handleDecision = useCallback(
+    async (req: SessionAccessRequest, decision: "approve" | "deny") => {
+      try {
+        await apiJson(
+          `/api/sessions/${encodeURIComponent(sessionId)}/access-requests/${encodeURIComponent(req.id)}/${decision}`,
+          { method: "POST" },
+        );
+        setPendingRequests((cur) => cur.filter((r) => r.id !== req.id));
+        showToast(
+          "ok",
+          `${decision === "approve" ? "Approved" : "Denied"} ${req.access} access for ${req.requester}`,
+        );
+      } catch (err) {
+        showToast(
+          "err",
+          err instanceof Error ? err.message : `Failed to ${decision} request`,
+        );
+      }
+    },
+    [sessionId, showToast],
+  );
+
   const adapter = useMemo<ScratchpadAdapter>(() => {
-    const showToast = (kind: "ok" | "err", text: string) => {
-      setToastMsg({ kind, text });
-      setTimeout(() => setToastMsg(null), 2600);
-    };
     return {
       transport: createHttpTransport(),
       renderers: {
@@ -320,7 +368,10 @@ export function App() {
       onExportHtml: async (id, title, renderedDiagrams, options) => {
         const res = await fetch(`/api/doc/${encodeURIComponent(id)}/export`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Scratchpad-Role": "user",
+          },
           body: JSON.stringify({
             renderedDiagrams: renderedDiagrams ?? {},
             ...(options?.pageId ? { pageId: options.pageId } : {}),
@@ -352,12 +403,55 @@ export function App() {
           err instanceof Error ? `${msg}: ${err.message}` : msg,
         ),
     };
-  }, []);
+  }, [showToast]);
 
   return (
     <ScratchpadAdapterProvider adapter={adapter}>
-      <div className="relative h-screen w-screen overflow-hidden">
-        <ScratchpadView threadId={sessionId} />
+      <div className="relative flex h-screen w-screen flex-col overflow-hidden">
+        {pendingRequests.length > 0 && (
+          <div className="z-40 flex flex-col gap-1.5 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-foreground">
+            {pendingRequests.map((req) => (
+              <div
+                key={req.id}
+                className="flex flex-wrap items-center justify-between gap-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <span className="font-medium">{req.requester}</span>{" "}
+                  requested{" "}
+                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[11px] font-medium">
+                    {req.access}
+                  </span>{" "}
+                  access to this scratchpad
+                  {req.reason ? (
+                    <span className="text-muted-foreground">
+                      {" "}
+                      — “{req.reason}”
+                    </span>
+                  ) : null}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleDecision(req, "approve")}
+                    className="rounded-md bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:opacity-90"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDecision(req, "deny")}
+                    className="rounded-md border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted"
+                  >
+                    Deny
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <ScratchpadView threadId={sessionId} />
+        </div>
         {toastMsg && (
           <div
             className={`fixed bottom-4 right-4 z-50 rounded-md border px-3 py-2 text-xs shadow-lg ${

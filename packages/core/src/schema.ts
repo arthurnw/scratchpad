@@ -519,6 +519,83 @@ export interface ScratchpadRevisionSummary {
   updatedAt: string;
 }
 
+export const SessionAccessModeSchema = z.enum(["read-only", "private", "open"]);
+export type SessionAccessMode = z.infer<typeof SessionAccessModeSchema>;
+
+export const SessionGrantAccessSchema = z.enum(["read", "write"]);
+export type SessionGrantAccess = z.infer<typeof SessionGrantAccessSchema>;
+
+export const SessionGrantSchema = z.object({
+  sessionId: z.string().min(1),
+  grantee: z.string().min(1).max(200),
+  access: SessionGrantAccessSchema,
+  grantedBy: z.string().max(200).nullable().default(null),
+  createdAt: z.string(),
+});
+export type SessionGrant = z.infer<typeof SessionGrantSchema>;
+
+export const SessionAccessRequestStatusSchema = z.enum([
+  "pending",
+  "approved",
+  "denied",
+]);
+export type SessionAccessRequestStatus = z.infer<
+  typeof SessionAccessRequestStatusSchema
+>;
+
+export const SessionAccessRequestSchema = z.object({
+  id: z.string().min(1),
+  sessionId: z.string().min(1),
+  requester: z.string().min(1).max(200),
+  access: SessionGrantAccessSchema,
+  reason: z.string().max(500).optional(),
+  status: SessionAccessRequestStatusSchema.default("pending"),
+  createdAt: z.string(),
+  resolvedAt: z.string().optional(),
+  resolvedBy: z.string().max(200).optional(),
+});
+export type SessionAccessRequest = z.infer<typeof SessionAccessRequestSchema>;
+
+export const SessionMetadataSchema = z.object({
+  sessionId: z.string().min(1),
+  owner: z.string().max(200).nullable().default(null),
+  agent: z.string().max(120).nullable().default(null),
+  workspace: z.string().max(500).nullable().default(null),
+  accessMode: SessionAccessModeSchema.default("read-only"),
+  tags: z.array(z.string().max(60)).max(20).default([]),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type SessionMetadata = z.infer<typeof SessionMetadataSchema>;
+
+export const SessionMetadataPatchSchema = z.object({
+  owner: z.string().max(200).nullable().optional(),
+  agent: z.string().max(120).nullable().optional(),
+  workspace: z.string().max(500).nullable().optional(),
+  accessMode: SessionAccessModeSchema.optional(),
+  tags: z.array(z.string().max(60)).max(20).optional(),
+});
+export type SessionMetadataPatch = z.infer<typeof SessionMetadataPatchSchema>;
+
+export interface SessionSummary {
+  id: string;
+  title: string;
+  subtitle?: string;
+  blockCount: number;
+  taskCount: number;
+  openNoteCount: number;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  owner: string | null;
+  agent: string | null;
+  workspace: string | null;
+  accessMode: SessionAccessMode;
+  tags: string[];
+  grants: Array<{ grantee: string; access: SessionGrantAccess }>;
+  pendingRequestCount: number;
+}
+
 export const PageSplitThresholdSchema = z.enum(["compact", "balanced", "long"]);
 export type PageSplitThreshold = z.infer<typeof PageSplitThresholdSchema>;
 

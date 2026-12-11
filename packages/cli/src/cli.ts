@@ -7,6 +7,9 @@ import {
   ScratchpadBlockSchema,
   ScratchpadPrefsPatchSchema,
   ScratchpadTaskSchema,
+  SessionAccessModeSchema,
+  SessionAccessRequestStatusSchema,
+  SessionGrantAccessSchema,
   TaskPrioritySchema,
   ToneSchema,
   blockLabel,
@@ -16,10 +19,12 @@ import {
   slugifyFilename,
   summarizeDocumentForAgent,
   type ChecklistStatus,
+  type SessionGrantAccess,
   type TaskPriority,
   type Tone,
 } from "@arthurnw/scratchpad-core";
 import { z } from "zod";
+import { detectCallerFromEnv, resolvePermissionMode } from "./caller.ts";
 import { runMcpServer } from "./mcp.ts";
 import { createStandaloneContext, startHttpServer } from "./server.ts";
 
@@ -128,7 +133,7 @@ Usage:
   scratchpad <command> [subcommand] [flags]
 
 Core commands:
-  session   ls | show | clear | rm           Manage scratchpad sessions
+  session   ls | show | meta | mode | grant | revoke | request | requests | approve | deny | clear | rm
   block     ls | get | set | rm              Inspect or mutate individual blocks
   task      ls | get | add | update | done | rm | reorder   Manage canonical tasks
   note      ls | get | add | reply | resolve | reopen | rm  Manage comment threads
@@ -137,8 +142,8 @@ Core commands:
   history   ls | restore                     Browse or restore prior revisions
   prefs     get | set                        Read or update ~/.config/scratchpad/prefs.json
   export    [-s SESSION] [-f OUT.html]       Export self-contained interactive HTML
-  serve     [--port 4319] [-s SESSION]       Run local HTTP + SSE web UI server
-  mcp       [--port 4319] [-s SESSION]       Run stdio MCP server (+ local web UI)
+  serve     [--port 4319] [-s SESSION] [--permission-mode read-only|private|open]
+  mcp       [--port 4319] [-s SESSION] [--permission-mode read-only|private|open]
 
 Shortcuts:
   ls        Alias for \`session ls\`
@@ -147,16 +152,21 @@ Shortcuts:
   clear     Alias for \`session clear\`
 
 Universal flags:
-  -s, --session ID    Target session (default: $SCRATCHPAD_SESSION or "default")
-  --json              Emit machine-readable JSON on stdout
-  -q, --quiet         Print IDs only, one per line
-  -h, --help          Show help for any command
+  -s, --session ID        Target session (default: $SCRATCHPAD_SESSION or "default")
+  --caller ID             Caller identity (default: $SCRATCHPAD_CALLER or auto-detected agent env)
+  --permission-mode MODE  Default access mode for new sessions: read-only | private | open
+  --json                  Emit machine-readable JSON on stdout
+  -q, --quiet             Print IDs only, one per line
+  -h, --help              Show help for any command
 `;
 
 const parsed = parseArgs(process.argv.slice(2));
 const [rawCmd, rawSub, ...restPos] = parsed.positionals;
 const sessionId =
   strFlag(parsed, "session") ?? process.env.SCRATCHPAD_SESSION ?? "default";
+const detectedCaller = detectCallerFromEnv(strFlag(parsed, "caller"));
+const callerId = detectedCaller.caller;
+const callerAgent = detectedCaller.agent;
 const asJson = boolFlag(parsed, "json");
 const quiet = boolFlag(parsed, "quiet");
 const wantHelp = boolFlag(parsed, "help");
@@ -173,11 +183,14 @@ if (rawCmd === "help") {
 
 if (rawCmd === "serve") {
   if (wantHelp) {
-    console.log("Usage: scratchpad serve [--port 4319] [-s SESSION]");
+    console.log(
+      "Usage: scratchpad serve [--port 4319] [-s SESSION] [--permission-mode read-only|private|open]",
+    );
     process.exit(0);
   }
   const port = Number(strFlag(parsed, "port") ?? "4319");
-  const ctx = createStandaloneContext();
+  const defaultAccessMode = resolvePermissionMode(strFlag(parsed, "permission-mode"));
+  const ctx = createStandaloneContext({ defaultAccessMode });
   const { url } = startHttpServer(ctx, port);
   console.log(`${url}/?session=${encodeURIComponent(sessionId)}`);
   await new Promise(() => undefined);
@@ -187,20 +200,29 @@ if (rawCmd === "mcp") {
   if (wantHelp) {
     console.log(
       [
-        "Usage: scratchpad mcp [--port 4319] [-s SESSION] [--skip-if-env VAR]...",
+        "Usage: scratchpad mcp [--port 4319] [-s SESSION] [--permission-mode MODE] [--caller ID] [--skip-if-env VAR]...",
         "",
         "Options:",
-        "  --port <n>            Local web UI port (default: 4319)",
-        "  -s, --session <id>    Default session ID",
-        "  --skip-if-env <VAR>   Connect as a silent 0-tool no-op if ENV var is set (repeatable).",
-        "                        Also honored when SCRATCHPAD_DISABLE_MCP=1.",
+        "  --port <n>               Local web UI port (default: 4319)",
+        "  -s, --session <id>       Default session ID",
+        "  --caller <id>            Caller identity for session ownership/grants",
+        "  --permission-mode <mode> Default mode for new sessions: read-only | private | open (default: read-only)",
+        "  --skip-if-env <VAR>      Connect as a silent 0-tool no-op if ENV var is set (repeatable).",
+        "                           Also honored when SCRATCHPAD_DISABLE_MCP=1.",
       ].join("\n"),
     );
     process.exit(0);
   }
   const port = Number(strFlag(parsed, "port") ?? "4319");
   const skipIfEnv = parsed.multiFlags.get("skip-if-env") ?? [];
-  await runMcpServer({ port, sessionId, skipIfEnv });
+  const defaultAccessMode = resolvePermissionMode(strFlag(parsed, "permission-mode"));
+  await runMcpServer({
+    port,
+    sessionId,
+    skipIfEnv,
+    caller: callerId ?? undefined,
+    defaultAccessMode,
+  });
   await new Promise<void>((resolve) => {
     process.stdin.on("end", () => resolve());
     process.stdin.on("close", () => resolve());
@@ -208,7 +230,35 @@ if (rawCmd === "mcp") {
   process.exit(0);
 }
 
-const ctx = createStandaloneContext();
+const defaultAccessMode = resolvePermissionMode(strFlag(parsed, "permission-mode"));
+const ctx = createStandaloneContext({ defaultAccessMode });
+
+function requireAccess(targetSession: string, required: SessionGrantAccess) {
+  const check = ctx.store.checkAccess(targetSession, callerId, required);
+  if (!check.allowed) {
+    fail(
+      check.reason ?? `Access denied for session "${targetSession}".`,
+      `Request access with \`scratchpad session request ${targetSession} --access ${required}\`, or have the owner grant it with \`scratchpad session grant ${targetSession} --to ${callerId ?? "<caller>"} --access ${required}\`.`,
+    );
+  }
+  if (required === "write" && callerId) {
+    ctx.store.ensureSessionMeta(targetSession, {
+      owner: callerId,
+      agent: callerAgent,
+      workspace: process.cwd(),
+    });
+  }
+}
+
+function requireAdmin(targetSession: string) {
+  const meta = ctx.store.getSessionMeta(targetSession);
+  if (meta?.owner && callerId && callerId !== meta.owner) {
+    fail(
+      `Only the owning session ("${meta.owner}") or local user can manage permissions for "${targetSession}".`,
+      `Run from the owning session or without a conflicting --caller.`,
+    );
+  }
+}
 
 // Normalize shortcuts
 const cmd =
@@ -235,14 +285,29 @@ try {
     case "session": {
       if (wantHelp || !sub) {
         console.log(`Usage:
-  scratchpad session ls [--json] [-q]
-  scratchpad session show [-s SESSION] [--json]
-  scratchpad session clear [-s SESSION]
+  scratchpad session ls [--owner ID] [--agent NAME] [--tag TAG] [--mode read-only|private|open] [--json] [-q]
+  scratchpad session show [SESSION] [-s SESSION] [--json]
+  scratchpad session meta [SESSION] [--mode MODE] [--owner ID] [--agent NAME] [--workspace DIR] [--tag TAG]... [--json]
+  scratchpad session mode <read-only|private|open> [-s SESSION] [--json]
+  scratchpad session grant [SESSION] --to <CALLER> [--access read|write] [--json]
+  scratchpad session revoke [SESSION] --to <CALLER> [--json]
+  scratchpad session request [SESSION] [--access read|write] [--reason TEXT] [--json]
+  scratchpad session requests [-s SESSION] [--status pending|approved|denied|all] [--json] [-q]
+  scratchpad session approve <REQ_ID> [-s SESSION] [--json]
+  scratchpad session deny <REQ_ID> [-s SESSION] [--json]
+  scratchpad session clear [SESSION] [-s SESSION]
   scratchpad session rm <SESSION>`);
         break;
       }
       if (sub === "ls") {
-        const list = ctx.store.listSessions();
+        const modeFilter = strFlag(parsed, "mode");
+        const list = ctx.store.listSessions({
+          caller: callerId,
+          owner: strFlag(parsed, "owner"),
+          agent: strFlag(parsed, "agent"),
+          tag: strFlag(parsed, "tag"),
+          accessMode: modeFilter ? SessionAccessModeSchema.parse(modeFilter) : undefined,
+        });
         if (asJson) printJson(list);
         else if (quiet) {
           for (const s of list) console.log(s.id);
@@ -250,8 +315,11 @@ try {
           console.log("No scratchpad sessions.");
         } else {
           for (const s of list) {
+            const ownerStr = s.owner ? `owner:${s.owner}` : "unowned";
+            const reqStr =
+              s.pendingRequestCount > 0 ? `\t${s.pendingRequestCount} pending` : "";
             console.log(
-              `${s.id}\t${s.title}\t${s.blockCount} blocks\t${s.taskCount} tasks\t${s.openNoteCount} notes\trev ${s.revision}`,
+              `${s.id}\t${s.accessMode}\t${ownerStr}\t${s.title}\t${s.blockCount} blocks\t${s.taskCount} tasks\t${s.openNoteCount} notes\trev ${s.revision}${reqStr}`,
             );
           }
         }
@@ -259,14 +327,150 @@ try {
       }
       if (sub === "show") {
         const target = args[0] ?? sessionId;
+        requireAccess(target, "read");
         const doc = ctx.store.get(target);
         if (asJson) printJson(doc);
         else if (!doc) console.log(`No scratchpad for session "${target}".`);
         else console.log(summarizeDocumentForAgent(doc));
         break;
       }
+      if (sub === "meta") {
+        const target = args[0] ?? sessionId;
+        const modeVal = strFlag(parsed, "mode");
+        const ownerVal = strFlag(parsed, "owner");
+        const agentVal = strFlag(parsed, "agent");
+        const wsVal = strFlag(parsed, "workspace");
+        const tagsVal = parsed.multiFlags.get("tag");
+        const hasPatch =
+          modeVal !== undefined ||
+          ownerVal !== undefined ||
+          agentVal !== undefined ||
+          wsVal !== undefined ||
+          (tagsVal !== undefined && tagsVal.length > 0);
+        if (hasPatch) {
+          requireAdmin(target);
+          const updated = ctx.store.updateSessionMeta(target, {
+            ...(modeVal !== undefined
+              ? { accessMode: SessionAccessModeSchema.parse(modeVal) }
+              : {}),
+            ...(ownerVal !== undefined ? { owner: ownerVal || null } : {}),
+            ...(agentVal !== undefined ? { agent: agentVal || null } : {}),
+            ...(wsVal !== undefined ? { workspace: wsVal || null } : {}),
+            ...(tagsVal !== undefined ? { tags: tagsVal } : {}),
+          });
+          printJson(updated);
+        } else {
+          const meta = ctx.store.getSessionMeta(target);
+          if (!meta) fail(`No metadata found for session "${target}".`);
+          printJson(meta);
+        }
+        break;
+      }
+      if (sub === "mode") {
+        const rawMode = args[0];
+        if (!rawMode) {
+          fail(
+            "Missing <read-only|private|open>.",
+            "Usage: scratchpad session mode <read-only|private|open> [-s SESSION]",
+          );
+        }
+        const target = args[1] ?? sessionId;
+        requireAdmin(target);
+        const mode = SessionAccessModeSchema.parse(rawMode);
+        const updated = ctx.store.updateSessionMeta(target, { accessMode: mode });
+        if (asJson) printJson(updated);
+        else console.log(`Set access mode for "${target}" to "${updated.accessMode}".`);
+        break;
+      }
+      if (sub === "grant") {
+        const target = args[0] ?? sessionId;
+        const grantee = strFlag(parsed, "to");
+        if (!grantee) {
+          fail(
+            "Missing --to <CALLER>.",
+            `Usage: scratchpad session grant ${target} --to <CALLER> [--access read|write]`,
+          );
+        }
+        requireAdmin(target);
+        const access = SessionGrantAccessSchema.parse(strFlag(parsed, "access") ?? "read");
+        const grant = ctx.store.grantAccess(target, grantee, access, callerId ?? "user");
+        if (asJson) printJson(grant);
+        else console.log(`Granted ${grant.access} access on "${target}" to "${grant.grantee}".`);
+        break;
+      }
+      if (sub === "revoke") {
+        const target = args[0] ?? sessionId;
+        const grantee = strFlag(parsed, "to");
+        if (!grantee) {
+          fail(
+            "Missing --to <CALLER>.",
+            `Usage: scratchpad session revoke ${target} --to <CALLER>`,
+          );
+        }
+        requireAdmin(target);
+        const revoked = ctx.store.revokeAccess(target, grantee);
+        if (asJson) printJson({ ok: true, revoked, sessionId: target, grantee });
+        else console.log(revoked ? `Revoked "${grantee}" on "${target}".` : `No grant for "${grantee}".`);
+        break;
+      }
+      if (sub === "request") {
+        const target = args[0] ?? sessionId;
+        const requester = strFlag(parsed, "as") ?? callerId;
+        if (!requester) {
+          fail(
+            "Missing caller identity for access request.",
+            "Pass --caller <ID> (or set $SCRATCHPAD_CALLER).",
+          );
+        }
+        const access = SessionGrantAccessSchema.parse(strFlag(parsed, "access") ?? "read");
+        const req = ctx.store.requestAccess(target, requester, access, strFlag(parsed, "reason"));
+        if (asJson) printJson(req);
+        else if (quiet) console.log(req.id);
+        else console.log(`Requested ${req.access} access to "${target}" (${req.id}).`);
+        break;
+      }
+      if (sub === "requests") {
+        const target = args[0] ?? sessionId;
+        const rawStatus = strFlag(parsed, "status") ?? "pending";
+        const status =
+          rawStatus === "all"
+            ? "all"
+            : SessionAccessRequestStatusSchema.parse(rawStatus);
+        const list = ctx.store.listAccessRequests(target, status);
+        if (asJson) printJson(list);
+        else if (quiet) {
+          for (const r of list) console.log(r.id);
+        } else if (list.length === 0) {
+          console.log(`No ${rawStatus} access requests for "${target}".`);
+        } else {
+          for (const r of list) {
+            console.log(
+              `${r.id}\t${r.status}\t${r.access}\t${r.requester}${r.reason ? `\t${r.reason}` : ""}`,
+            );
+          }
+        }
+        break;
+      }
+      if (sub === "approve" || sub === "deny") {
+        const reqId = args[0];
+        if (!reqId) {
+          fail(`Missing <REQ_ID>.`, `Usage: scratchpad session ${sub} <REQ_ID> [-s SESSION]`);
+        }
+        requireAdmin(sessionId);
+        const decision = sub === "approve" ? "approved" : "denied";
+        const res = ctx.store.resolveAccessRequest(
+          sessionId,
+          reqId,
+          decision,
+          callerId ?? "user",
+        );
+        if (asJson) printJson(res);
+        else console.log(`${decision === "approved" ? "Approved" : "Denied"} ${res.request.id} for "${res.request.requester}" (${res.request.access}).`);
+        break;
+      }
       if (sub === "clear" || sub === "rm") {
         const target = args[0] ?? sessionId;
+        requireAccess(target, "write");
         const deleted = ctx.store.delete(target);
         if (asJson) printJson({ ok: true, deleted, sessionId: target });
         else console.log(deleted ? `Cleared "${target}".` : `No scratchpad "${target}".`);
@@ -280,6 +484,7 @@ try {
         console.log("Usage: scratchpad set [-s SESSION] (--data '<json>' | --file <path|->) [--json]");
         break;
       }
+      requireAccess(sessionId, "write");
       const raw = readInputText(parsed, "data");
       const payload = z
         .object({
@@ -306,6 +511,7 @@ try {
   scratchpad block rm <BLOCK_ID> [-s SESSION]`);
         break;
       }
+      requireAccess(sessionId, sub === "ls" || sub === "get" ? "read" : "write");
       const doc = ctx.store.get(sessionId);
       if (sub === "ls") {
         const blocks = doc?.blocks ?? [];
@@ -367,6 +573,7 @@ try {
   scratchpad task reorder <ID1> <ID2> ... [-s SESSION]`);
         break;
       }
+      requireAccess(sessionId, sub === "ls" || sub === "get" ? "read" : "write");
       if (sub === "ls") {
         const statusRaw = strFlag(parsed, "status");
         const status = statusRaw
@@ -499,6 +706,7 @@ try {
   scratchpad note rm <NOTE_ID> [-s SESSION]`);
         break;
       }
+      requireAccess(sessionId, sub === "ls" || sub === "get" ? "read" : "write");
       const doc = ctx.store.get(sessionId);
       if (sub === "ls") {
         const status = strFlag(parsed, "status") ?? "open";
@@ -601,6 +809,7 @@ try {
   scratchpad layout set [-s SESSION] (--data '<html>' | --file <path|->)`);
         break;
       }
+      requireAccess(sessionId, sub === "get" ? "read" : "write");
       if (sub === "get") {
         const doc = ctx.store.get(sessionId);
         if (asJson) printJson({ layout: doc?.layout ?? null });
@@ -626,6 +835,7 @@ try {
   scratchpad edits clear [-s SESSION]`);
         break;
       }
+      requireAccess(sessionId, sub === "ls" ? "read" : "write");
       if (sub === "ls") {
         const edits = ctx.store.get(sessionId)?.pendingEdits ?? [];
         if (asJson) printJson(edits);
@@ -651,6 +861,7 @@ try {
   scratchpad history restore <REV> [-s SESSION] [--json]`);
         break;
       }
+      requireAccess(sessionId, sub === "ls" ? "read" : "write");
       if (sub === "ls") {
         const revs = ctx.store.listRevisions(sessionId);
         if (asJson) printJson(revs);
@@ -718,6 +929,7 @@ try {
   scratchpad export [-s SESSION] [-f OUT.html] [--no-notes]`);
         break;
       }
+      requireAccess(sessionId, "read");
       const doc = ctx.store.get(sessionId);
       if (!doc) fail(`No scratchpad for session "${sessionId}".`);
       const hereDir = path.dirname(fileURLToPath(import.meta.url));

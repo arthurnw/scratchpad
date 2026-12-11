@@ -19,6 +19,10 @@ import {
   ScratchpadPrefsStore,
   ScratchpadStore,
   ScratchpadTaskSchema,
+  SessionAccessModeSchema,
+  SessionAccessRequestStatusSchema,
+  SessionGrantAccessSchema,
+  SessionMetadataPatchSchema,
   TableCellSchema,
   TaskPrioritySchema,
   ToneSchema,
@@ -28,6 +32,7 @@ import {
   saveNoteImageDataUrl,
   slugifyFilename,
   type ScratchpadUpdateSignal,
+  type SessionAccessMode,
 } from "@arthurnw/scratchpad-core";
 import { z } from "zod";
 
@@ -50,6 +55,7 @@ export function defaultDataDir(): string {
 export function createStandaloneContext(opts?: {
   dataDir?: string;
   workspaceRoot?: string;
+  defaultAccessMode?: SessionAccessMode;
 }): StandaloneContext {
   const dataDir = opts?.dataDir ?? defaultDataDir();
   const workspaceRoot = opts?.workspaceRoot ?? process.cwd();
@@ -62,7 +68,9 @@ export function createStandaloneContext(opts?: {
     db.exec(sql);
   }
 
-  const store = new ScratchpadStore(db);
+  const store = new ScratchpadStore(db, {
+    defaultAccessMode: opts?.defaultAccessMode,
+  });
   const prefs = new ScratchpadPrefsStore();
   const listeners = new Set<(signal: ScratchpadUpdateSignal) => void>();
 
@@ -125,6 +133,88 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
     ctx.publish({ threadId, revision, source, autoOpen });
   }
 
+  function callerFromReq(c: { req: { header: (name: string) => string | undefined } }) {
+    const role = c.req.header("x-scratchpad-role")?.trim().toLowerCase();
+    const isHuman = role === "user";
+    const caller = c.req.header("x-scratchpad-caller")?.trim() || null;
+    const agent = c.req.header("x-scratchpad-agent")?.trim() || null;
+    const workspace = c.req.header("x-scratchpad-workspace")?.trim() || null;
+    return { isHuman, caller, agent, workspace };
+  }
+
+  function isSessionAdmin(
+    sessionId: string,
+    reqCaller: { isHuman: boolean; caller: string | null },
+  ): boolean {
+    if (reqCaller.isHuman) return true;
+    const meta = ctx.store.getSessionMeta(sessionId);
+    if (!meta || !meta.owner) return true;
+    return reqCaller.caller === meta.owner;
+  }
+
+  // Enforce session access permissions on all /api/doc/:id routes
+  app.use("/api/doc/:id", async (c, next) => {
+    const id = c.req.param("id");
+    const reqCaller = callerFromReq(c);
+    const required = c.req.method === "GET" || c.req.method === "HEAD" ? "read" : "write";
+    const check = ctx.store.checkAccess(id, reqCaller.caller, required, {
+      isHuman: reqCaller.isHuman,
+    });
+    if (!check.allowed) {
+      return c.json(
+        {
+          error: check.reason ?? "Access denied",
+          code: "ACCESS_DENIED",
+          sessionId: id,
+          requiredAccess: required,
+          accessMode: check.accessMode,
+          owner: check.owner,
+          hint: `Request access via POST /api/sessions/${encodeURIComponent(id)}/access-requests or \`scratchpad session request ${id} --access ${required}\`, or have the owner grant it with \`scratchpad session grant ${id} --to ${reqCaller.caller ?? "<caller>"} --access ${required}\`.`,
+        },
+        403,
+      );
+    }
+    if (required === "write" && reqCaller.caller) {
+      ctx.store.ensureSessionMeta(id, {
+        owner: reqCaller.caller,
+        agent: reqCaller.agent,
+        workspace: reqCaller.workspace,
+      });
+    }
+    await next();
+  });
+
+  app.use("/api/doc/:id/*", async (c, next) => {
+    const id = c.req.param("id");
+    const reqCaller = callerFromReq(c);
+    const required = c.req.method === "GET" || c.req.method === "HEAD" ? "read" : "write";
+    const check = ctx.store.checkAccess(id, reqCaller.caller, required, {
+      isHuman: reqCaller.isHuman,
+    });
+    if (!check.allowed) {
+      return c.json(
+        {
+          error: check.reason ?? "Access denied",
+          code: "ACCESS_DENIED",
+          sessionId: id,
+          requiredAccess: required,
+          accessMode: check.accessMode,
+          owner: check.owner,
+          hint: `Request access via POST /api/sessions/${encodeURIComponent(id)}/access-requests or \`scratchpad session request ${id} --access ${required}\`, or have the owner grant it with \`scratchpad session grant ${id} --to ${reqCaller.caller ?? "<caller>"} --access ${required}\`.`,
+        },
+        403,
+      );
+    }
+    if (required === "write" && reqCaller.caller) {
+      ctx.store.ensureSessionMeta(id, {
+        owner: reqCaller.caller,
+        agent: reqCaller.agent,
+        workspace: reqCaller.workspace,
+      });
+    }
+    await next();
+  });
+
   // Preferences (~/.config/scratchpad/prefs.json)
   app.get("/api/prefs", (c) => c.json(ctx.prefs.get()));
   app.patch("/api/prefs", async (c) => {
@@ -162,7 +252,194 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
   });
 
   // Sessions & surgical read/write endpoints
-  app.get("/api/sessions", (c) => c.json(ctx.store.listSessions()));
+  app.get("/api/sessions", (c) => {
+    const reqCaller = callerFromReq(c);
+    const rawMode = c.req.query("mode") || c.req.query("accessMode") || undefined;
+    const accessMode = rawMode ? SessionAccessModeSchema.parse(rawMode) : undefined;
+    return c.json(
+      ctx.store.listSessions({
+        caller: reqCaller.caller,
+        isHuman: reqCaller.isHuman,
+        owner: c.req.query("owner") || undefined,
+        agent: c.req.query("agent") || undefined,
+        tag: c.req.query("tag") || undefined,
+        accessMode,
+      }),
+    );
+  });
+
+  app.get("/api/sessions/:id/meta", (c) => {
+    const id = c.req.param("id");
+    const meta = ctx.store.getSessionMeta(id);
+    if (!meta) return c.text("Session not found", 404);
+    return c.json(meta);
+  });
+
+  app.patch("/api/sessions/:id/meta", async (c) => {
+    const id = c.req.param("id");
+    const reqCaller = callerFromReq(c);
+    if (!isSessionAdmin(id, reqCaller)) {
+      return c.json(
+        {
+          error: `Only the owning session or user can modify metadata for "${id}".`,
+          code: "ACCESS_DENIED",
+        },
+        403,
+      );
+    }
+    const patch = SessionMetadataPatchSchema.parse(await c.req.json());
+    const meta = ctx.store.updateSessionMeta(id, patch);
+    const rev = ctx.store.get(id)?.revision ?? 0;
+    emit(id, rev, reqCaller.isHuman ? "user" : "agent", false);
+    return c.json(meta);
+  });
+
+  app.get("/api/sessions/:id/grants", (c) => {
+    const id = c.req.param("id");
+    const reqCaller = callerFromReq(c);
+    const check = ctx.store.checkAccess(id, reqCaller.caller, "read", {
+      isHuman: reqCaller.isHuman,
+    });
+    if (!check.allowed) {
+      return c.json({ error: check.reason ?? "Access denied", code: "ACCESS_DENIED" }, 403);
+    }
+    return c.json(ctx.store.listGrants(id));
+  });
+
+  app.post("/api/sessions/:id/grants", async (c) => {
+    const id = c.req.param("id");
+    const reqCaller = callerFromReq(c);
+    if (!isSessionAdmin(id, reqCaller)) {
+      return c.json(
+        {
+          error: `Only the owning session or user can grant access to "${id}".`,
+          code: "ACCESS_DENIED",
+        },
+        403,
+      );
+    }
+    const body = z
+      .object({
+        grantee: z.string().min(1).max(200),
+        access: SessionGrantAccessSchema.default("read"),
+      })
+      .parse(await c.req.json());
+    const grant = ctx.store.grantAccess(
+      id,
+      body.grantee,
+      body.access,
+      reqCaller.isHuman ? "user" : reqCaller.caller,
+    );
+    const rev = ctx.store.get(id)?.revision ?? 0;
+    emit(id, rev, reqCaller.isHuman ? "user" : "agent", false);
+    return c.json(grant);
+  });
+
+  app.delete("/api/sessions/:id/grants/:grantee", (c) => {
+    const id = c.req.param("id");
+    const reqCaller = callerFromReq(c);
+    if (!isSessionAdmin(id, reqCaller)) {
+      return c.json(
+        {
+          error: `Only the owning session or user can revoke access to "${id}".`,
+          code: "ACCESS_DENIED",
+        },
+        403,
+      );
+    }
+    const revoked = ctx.store.revokeAccess(id, c.req.param("grantee"));
+    const rev = ctx.store.get(id)?.revision ?? 0;
+    emit(id, rev, reqCaller.isHuman ? "user" : "agent", false);
+    return c.json({ ok: true, revoked });
+  });
+
+  app.get("/api/sessions/:id/access-requests", (c) => {
+    const id = c.req.param("id");
+    const reqCaller = callerFromReq(c);
+    const rawStatus = c.req.query("status") || "pending";
+    const status =
+      rawStatus === "all"
+        ? "all"
+        : SessionAccessRequestStatusSchema.parse(rawStatus);
+    const all = ctx.store.listAccessRequests(id, status);
+    if (isSessionAdmin(id, reqCaller)) {
+      return c.json(all);
+    }
+    return c.json(all.filter((r) => reqCaller.caller && r.requester === reqCaller.caller));
+  });
+
+  app.post("/api/sessions/:id/access-requests", async (c) => {
+    const id = c.req.param("id");
+    const reqCaller = callerFromReq(c);
+    const body = z
+      .object({
+        requester: z.string().min(1).max(200).optional(),
+        access: SessionGrantAccessSchema.default("read"),
+        reason: z.string().max(500).optional(),
+      })
+      .parse(await c.req.json());
+    const requester = body.requester ?? reqCaller.caller;
+    if (!requester) {
+      return c.json(
+        {
+          error: "requester is required (pass requester in body or X-Scratchpad-Caller header).",
+        },
+        400,
+      );
+    }
+    const request = ctx.store.requestAccess(id, requester, body.access, body.reason);
+    const rev = ctx.store.get(id)?.revision ?? 0;
+    emit(id, rev, "agent", false);
+    return c.json(request);
+  });
+
+  app.post("/api/sessions/:id/access-requests/:reqId/approve", (c) => {
+    const id = c.req.param("id");
+    const reqId = c.req.param("reqId");
+    const reqCaller = callerFromReq(c);
+    if (!isSessionAdmin(id, reqCaller)) {
+      return c.json(
+        {
+          error: `Only the owning session or user can approve requests for "${id}".`,
+          code: "ACCESS_DENIED",
+        },
+        403,
+      );
+    }
+    const result = ctx.store.resolveAccessRequest(
+      id,
+      reqId,
+      "approved",
+      reqCaller.isHuman ? "user" : reqCaller.caller,
+    );
+    const rev = ctx.store.get(id)?.revision ?? 0;
+    emit(id, rev, reqCaller.isHuman ? "user" : "agent", false);
+    return c.json(result);
+  });
+
+  app.post("/api/sessions/:id/access-requests/:reqId/deny", (c) => {
+    const id = c.req.param("id");
+    const reqId = c.req.param("reqId");
+    const reqCaller = callerFromReq(c);
+    if (!isSessionAdmin(id, reqCaller)) {
+      return c.json(
+        {
+          error: `Only the owning session or user can deny requests for "${id}".`,
+          code: "ACCESS_DENIED",
+        },
+        403,
+      );
+    }
+    const result = ctx.store.resolveAccessRequest(
+      id,
+      reqId,
+      "denied",
+      reqCaller.isHuman ? "user" : reqCaller.caller,
+    );
+    const rev = ctx.store.get(id)?.revision ?? 0;
+    emit(id, rev, reqCaller.isHuman ? "user" : "agent", false);
+    return c.json(result);
+  });
 
   // Document CRUD & mutations
   app.get("/api/doc/:id", (c) => {

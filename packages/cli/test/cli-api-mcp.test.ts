@@ -117,6 +117,56 @@ describe("Scratchpad CLI ergonomics", () => {
       const revs = JSON.parse(runCli(["history", "ls", "--json"], env));
       assert.ok(revs.length >= 3);
       runCli(["history", "restore", String(revs[revs.length - 1].revision)], env);
+
+      // Cross-session metadata & permission flow via CLI
+      const ownerEnv = { ...env, SCRATCHPAD_CALLER: "claude:owner" };
+      const otherEnv = { ...env, SCRATCHPAD_CALLER: "bb:other" };
+      runCli(
+        ["set", "-s", "owned-cli", "--file", "-"],
+        ownerEnv,
+        JSON.stringify({
+          title: "Owned CLI Canvas",
+          blocks: [{ id: "b1", type: "markdown", content: "initial" }],
+        }),
+      );
+      runCli(["session", "meta", "owned-cli", "--tag", "demo"], ownerEnv);
+      const listed = JSON.parse(
+        runCli(["session", "ls", "--tag", "demo", "--json"], otherEnv),
+      );
+      assert.equal(listed.length, 1);
+      assert.equal(listed[0].id, "owned-cli");
+      assert.equal(listed[0].owner, "claude:owner");
+      assert.equal(listed[0].accessMode, "read-only");
+
+      // Other caller can read, cannot write
+      assert.ok(runCli(["session", "show", "owned-cli"], otherEnv).includes("Owned CLI Canvas"));
+      assert.throws(() =>
+        runCli(
+          ["block", "set", "b1", "-s", "owned-cli", "--data", JSON.stringify({ type: "markdown", content: "nope" })],
+          otherEnv,
+        ),
+      );
+
+      // Request -> approve -> write succeeds
+      const reqId = runCli(
+        ["session", "request", "owned-cli", "--access", "write", "--reason", "Update block", "-q"],
+        otherEnv,
+      ).trim();
+      assert.ok(reqId.startsWith("req_"));
+      runCli(["session", "approve", reqId, "-s", "owned-cli"], ownerEnv);
+      runCli(
+        ["block", "set", "b1", "-s", "owned-cli", "--data", JSON.stringify({ type: "markdown", content: "updated" })],
+        otherEnv,
+      );
+      const updatedBlock = JSON.parse(
+        runCli(["block", "get", "b1", "-s", "owned-cli", "--json"], otherEnv),
+      );
+      assert.equal(updatedBlock.content, "updated");
+
+      // Private mode blocks read for revoked caller
+      runCli(["session", "revoke", "owned-cli", "--to", "bb:other"], ownerEnv);
+      runCli(["session", "mode", "private", "-s", "owned-cli"], ownerEnv);
+      assert.throws(() => runCli(["session", "show", "owned-cli"], otherEnv));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -180,11 +230,77 @@ describe("Scratchpad HTTP REST API", () => {
       assert.ok(html.includes('id="__SCRATCHPAD_SNAPSHOT__"'));
       assert.ok(html.includes("Ship API"));
 
-      // Sessions list
+      // Sessions list with metadata
       const sessRes = await app.request("/api/sessions");
       const sessions = await sessRes.json();
       assert.equal(sessions.length, 1);
       assert.equal(sessions[0].id, "s1");
+      assert.equal(sessions[0].accessMode, "read-only");
+
+      // Cross-session permissions over HTTP
+      const ownedSet = await app.request("/api/doc/owned/set", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Scratchpad-Caller": "agent-a",
+          "X-Scratchpad-Agent": "claude-code",
+        },
+        body: JSON.stringify({
+          title: "Owned Canvas",
+          blocks: [{ id: "m1", type: "markdown", content: "v1" }],
+        }),
+      });
+      assert.equal(ownedSet.status, 200);
+
+      // Non-owner can read in default read-only mode
+      const otherRead = await app.request("/api/doc/owned", {
+        headers: { "X-Scratchpad-Caller": "agent-b" },
+      });
+      assert.equal(otherRead.status, 200);
+
+      // Non-owner is blocked from writing in read-only mode
+      const otherWrite = await app.request("/api/doc/owned/blocks/m1", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Scratchpad-Caller": "agent-b",
+        },
+        body: JSON.stringify({ type: "markdown", content: "hijack" }),
+      });
+      assert.equal(otherWrite.status, 403);
+      const errBody = await otherWrite.json();
+      assert.equal(errBody.code, "ACCESS_DENIED");
+
+      // Request access -> approve as human -> now agent-b can write
+      const reqRes = await app.request("/api/sessions/owned/access-requests", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Scratchpad-Caller": "agent-b",
+        },
+        body: JSON.stringify({ access: "write", reason: "Fix diagram" }),
+      });
+      assert.equal(reqRes.status, 200);
+      const createdReq = await reqRes.json();
+
+      const approveRes = await app.request(
+        `/api/sessions/owned/access-requests/${createdReq.id}/approve`,
+        {
+          method: "POST",
+          headers: { "X-Scratchpad-Role": "user" },
+        },
+      );
+      assert.equal(approveRes.status, 200);
+
+      const otherWriteAfter = await app.request("/api/doc/owned/blocks/m1", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Scratchpad-Caller": "agent-b",
+        },
+        body: JSON.stringify({ type: "markdown", content: "v2" }),
+      });
+      assert.equal(otherWriteAfter.status, 200);
 
       ctx.db.close();
     } finally {
@@ -196,7 +312,7 @@ describe("Scratchpad HTTP REST API", () => {
 });
 
 describe("Scratchpad MCP Server (stdio)", () => {
-  it("exposes all 10 tools and executes a full canvas + canonical task + comment round-trip", async () => {
+  it("exposes all 12 tools and executes a full canvas + canonical task + session list round-trip", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sp-mcp-test-"));
     const transport = new StdioClientTransport({
       command: process.execPath,
@@ -218,6 +334,8 @@ describe("Scratchpad MCP Server (stdio)", () => {
         "scratchpad_read",
         "scratchpad_remove_block",
         "scratchpad_resolve_annotation",
+        "scratchpad_session_access",
+        "scratchpad_session_list",
         "scratchpad_set",
         "scratchpad_task_add",
         "scratchpad_task_list",
@@ -256,6 +374,16 @@ describe("Scratchpad MCP Server (stdio)", () => {
         arguments: {},
       });
       assert.ok(JSON.stringify(readRes).includes("Canonical Tasks (1/1 done)"));
+
+      const sessListRes = await client.callTool({
+        name: "scratchpad_session_list",
+        arguments: {},
+      });
+      const sessListText = (sessListRes.content as Array<{ text: string }>)[0].text;
+      const sessList = JSON.parse(sessListText);
+      assert.equal(sessList.length, 1);
+      assert.equal(sessList[0].id, "mcp-e2e");
+      assert.equal(sessList[0].accessMode, "read-only");
     } finally {
       await client.close();
       fs.rmSync(tmp, { recursive: true, force: true });

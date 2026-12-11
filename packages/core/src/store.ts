@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import {
   ScratchpadDocumentSchema,
+  SessionAccessModeSchema,
+  SessionGrantAccessSchema,
+  SessionMetadataPatchSchema,
   type AcceptanceStatus,
   type AnnotationAnchor,
   type ChecklistStatus,
@@ -14,6 +17,14 @@ import {
   type ScratchpadPendingEdit,
   type ScratchpadRevisionSummary,
   type ScratchpadTask,
+  type SessionAccessMode,
+  type SessionAccessRequest,
+  type SessionAccessRequestStatus,
+  type SessionGrant,
+  type SessionGrantAccess,
+  type SessionMetadata,
+  type SessionMetadataPatch,
+  type SessionSummary,
   type TaskPriority,
   type Tone,
 } from "./schema.ts";
@@ -36,6 +47,35 @@ export const MIGRATIONS = [
     content_html TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS scratchpad_sessions (
+    thread_id TEXT PRIMARY KEY,
+    owner TEXT,
+    agent TEXT,
+    workspace TEXT,
+    access_mode TEXT NOT NULL DEFAULT 'read-only',
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS scratchpad_session_grants (
+    thread_id TEXT NOT NULL,
+    grantee TEXT NOT NULL,
+    access TEXT NOT NULL,
+    granted_by TEXT,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (thread_id, grantee)
+  )`,
+  `CREATE TABLE IF NOT EXISTS scratchpad_access_requests (
+    id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL,
+    requester TEXT NOT NULL,
+    access TEXT NOT NULL,
+    reason TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    resolved_at TEXT,
+    resolved_by TEXT
+  )`,
 ];
 
 const MAX_REVISIONS_PER_THREAD = 25;
@@ -43,6 +83,28 @@ const MAX_REVISIONS_PER_THREAD = 25;
 export interface PersonalNotesRecord {
   html: string;
   updatedAt: string | null;
+}
+
+export interface ScratchpadStoreOptions {
+  defaultAccessMode?: SessionAccessMode;
+}
+
+export interface SessionAccessCheck {
+  allowed: boolean;
+  reason?: string;
+  accessMode: SessionAccessMode;
+  owner: string | null;
+  required: SessionGrantAccess;
+  caller: string | null;
+}
+
+export interface ListSessionsOptions {
+  caller?: string | null;
+  isHuman?: boolean;
+  owner?: string;
+  agent?: string;
+  tag?: string;
+  accessMode?: SessionAccessMode;
 }
 
 export interface SetDocInput {
@@ -67,8 +129,14 @@ export interface UpsertBlockInput {
 
 export class ScratchpadStore {
   private readonly db: Database.Database;
-  constructor(db: Database.Database) {
+  private readonly defaultAccessMode: SessionAccessMode;
+  constructor(db: Database.Database, opts?: ScratchpadStoreOptions) {
     this.db = db;
+    this.defaultAccessMode = opts?.defaultAccessMode ?? "read-only";
+  }
+
+  getDefaultAccessMode(): SessionAccessMode {
+    return this.defaultAccessMode;
   }
 
   get(threadId: string): ScratchpadDocument | null {
@@ -84,42 +152,487 @@ export class ScratchpadStore {
     }
   }
 
-  listSessions(): Array<{
-    id: string;
-    title: string;
-    blockCount: number;
-    taskCount: number;
-    openNoteCount: number;
-    revision: number;
-    updatedAt: string;
-  }> {
+  getSessionMeta(threadId: string): SessionMetadata | null {
+    const row = this.db
+      .prepare(
+        `SELECT thread_id, owner, agent, workspace, access_mode, tags_json, created_at, updated_at
+         FROM scratchpad_sessions WHERE thread_id = ?`,
+      )
+      .get(threadId) as
+      | {
+          thread_id: string;
+          owner: string | null;
+          agent: string | null;
+          workspace: string | null;
+          access_mode: string;
+          tags_json: string;
+          created_at: string;
+          updated_at: string;
+        }
+      | undefined;
+    if (!row) return null;
+    let tags: string[] = [];
+    try {
+      const parsed = JSON.parse(row.tags_json);
+      if (Array.isArray(parsed)) tags = parsed.filter((x): x is string => typeof x === "string");
+    } catch {
+      tags = [];
+    }
+    const modeParsed = SessionAccessModeSchema.safeParse(row.access_mode);
+    return {
+      sessionId: row.thread_id,
+      owner: row.owner ?? null,
+      agent: row.agent ?? null,
+      workspace: row.workspace ?? null,
+      accessMode: modeParsed.success ? modeParsed.data : this.defaultAccessMode,
+      tags,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  ensureSessionMeta(
+    threadId: string,
+    init?: {
+      owner?: string | null;
+      agent?: string | null;
+      workspace?: string | null;
+      accessMode?: SessionAccessMode;
+      tags?: string[];
+    },
+  ): SessionMetadata {
+    const existing = this.getSessionMeta(threadId);
+    const now = new Date().toISOString();
+    if (!existing) {
+      const owner = init?.owner?.trim() || null;
+      const agent = init?.agent?.trim() || null;
+      const workspace = init?.workspace?.trim() || null;
+      const accessMode = init?.accessMode ?? this.defaultAccessMode;
+      const tags = init?.tags ?? [];
+      this.db
+        .prepare(
+          `INSERT INTO scratchpad_sessions (thread_id, owner, agent, workspace, access_mode, tags_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(threadId, owner, agent, workspace, accessMode, JSON.stringify(tags), now, now);
+      return {
+        sessionId: threadId,
+        owner,
+        agent,
+        workspace,
+        accessMode,
+        tags,
+        createdAt: now,
+        updatedAt: now,
+      };
+    }
+
+    // Backfill missing metadata fields on an existing unowned session without clobbering explicit values
+    const nextOwner = existing.owner ?? (init?.owner?.trim() || null);
+    const nextAgent = existing.agent ?? (init?.agent?.trim() || null);
+    const nextWorkspace = existing.workspace ?? (init?.workspace?.trim() || null);
+    if (
+      nextOwner !== existing.owner ||
+      nextAgent !== existing.agent ||
+      nextWorkspace !== existing.workspace
+    ) {
+      this.db
+        .prepare(
+          `UPDATE scratchpad_sessions
+           SET owner = ?, agent = ?, workspace = ?, updated_at = ?
+           WHERE thread_id = ?`,
+        )
+        .run(nextOwner, nextAgent, nextWorkspace, now, threadId);
+      return {
+        ...existing,
+        owner: nextOwner,
+        agent: nextAgent,
+        workspace: nextWorkspace,
+        updatedAt: now,
+      };
+    }
+    return existing;
+  }
+
+  updateSessionMeta(threadId: string, patch: SessionMetadataPatch): SessionMetadata {
+    const validated = SessionMetadataPatchSchema.parse(patch);
+    const cur = this.ensureSessionMeta(threadId);
+    const now = new Date().toISOString();
+    const next: SessionMetadata = {
+      ...cur,
+      owner: validated.owner !== undefined ? validated.owner : cur.owner,
+      agent: validated.agent !== undefined ? validated.agent : cur.agent,
+      workspace: validated.workspace !== undefined ? validated.workspace : cur.workspace,
+      accessMode: validated.accessMode ?? cur.accessMode,
+      tags: validated.tags ?? cur.tags,
+      updatedAt: now,
+    };
+    this.db
+      .prepare(
+        `UPDATE scratchpad_sessions
+         SET owner = ?, agent = ?, workspace = ?, access_mode = ?, tags_json = ?, updated_at = ?
+         WHERE thread_id = ?`,
+      )
+      .run(
+        next.owner,
+        next.agent,
+        next.workspace,
+        next.accessMode,
+        JSON.stringify(next.tags),
+        next.updatedAt,
+        threadId,
+      );
+    return next;
+  }
+
+  listGrants(threadId: string): SessionGrant[] {
+    const rows = this.db
+      .prepare(
+        `SELECT thread_id, grantee, access, granted_by, created_at
+         FROM scratchpad_session_grants
+         WHERE thread_id = ?
+         ORDER BY created_at ASC`,
+      )
+      .all(threadId) as Array<{
+      thread_id: string;
+      grantee: string;
+      access: string;
+      granted_by: string | null;
+      created_at: string;
+    }>;
+    return rows.map((r) => ({
+      sessionId: r.thread_id,
+      grantee: r.grantee,
+      access: SessionGrantAccessSchema.parse(r.access),
+      grantedBy: r.granted_by ?? null,
+      createdAt: r.created_at,
+    }));
+  }
+
+  grantAccess(
+    threadId: string,
+    grantee: string,
+    access: SessionGrantAccess,
+    grantedBy?: string | null,
+  ): SessionGrant {
+    const cleanGrantee = grantee.trim();
+    if (!cleanGrantee) throw new Error("grantee is required");
+    const validAccess = SessionGrantAccessSchema.parse(access);
+    this.ensureSessionMeta(threadId);
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO scratchpad_session_grants (thread_id, grantee, access, granted_by, created_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(thread_id, grantee) DO UPDATE SET
+           access = excluded.access,
+           granted_by = excluded.granted_by,
+           created_at = excluded.created_at`,
+      )
+      .run(threadId, cleanGrantee, validAccess, grantedBy ?? null, now);
+    return {
+      sessionId: threadId,
+      grantee: cleanGrantee,
+      access: validAccess,
+      grantedBy: grantedBy ?? null,
+      createdAt: now,
+    };
+  }
+
+  revokeAccess(threadId: string, grantee: string): boolean {
+    const res = this.db
+      .prepare(
+        "DELETE FROM scratchpad_session_grants WHERE thread_id = ? AND grantee = ?",
+      )
+      .run(threadId, grantee.trim());
+    return res.changes > 0;
+  }
+
+  requestAccess(
+    threadId: string,
+    requester: string,
+    access: SessionGrantAccess,
+    reason?: string,
+  ): SessionAccessRequest {
+    const cleanRequester = requester.trim();
+    if (!cleanRequester) throw new Error("requester is required");
+    const validAccess = SessionGrantAccessSchema.parse(access);
+
+    // Reuse an existing pending request from the same requester if already open
+    const existing = this.db
+      .prepare(
+        `SELECT id, thread_id, requester, access, reason, status, created_at, resolved_at, resolved_by
+         FROM scratchpad_access_requests
+         WHERE thread_id = ? AND requester = ? AND status = 'pending'
+         ORDER BY created_at DESC LIMIT 1`,
+      )
+      .get(threadId, cleanRequester) as
+      | {
+          id: string;
+          thread_id: string;
+          requester: string;
+          access: string;
+          reason: string | null;
+          status: string;
+          created_at: string;
+          resolved_at: string | null;
+          resolved_by: string | null;
+        }
+      | undefined;
+
+    if (existing) {
+      const upgradedAccess =
+        existing.access === "write" || validAccess === "write" ? "write" : "read";
+      const nextReason = reason?.trim() || existing.reason || undefined;
+      this.db
+        .prepare(
+          "UPDATE scratchpad_access_requests SET access = ?, reason = ? WHERE id = ?",
+        )
+        .run(upgradedAccess, nextReason ?? null, existing.id);
+      return {
+        id: existing.id,
+        sessionId: existing.thread_id,
+        requester: existing.requester,
+        access: upgradedAccess,
+        ...(nextReason ? { reason: nextReason } : {}),
+        status: "pending",
+        createdAt: existing.created_at,
+      };
+    }
+
+    const id = `req_${randomUUID().slice(0, 8)}`;
+    const now = new Date().toISOString();
+    const cleanReason = reason?.trim() || undefined;
+    this.db
+      .prepare(
+        `INSERT INTO scratchpad_access_requests (id, thread_id, requester, access, reason, status, created_at)
+         VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
+      )
+      .run(id, threadId, cleanRequester, validAccess, cleanReason ?? null, now);
+    return {
+      id,
+      sessionId: threadId,
+      requester: cleanRequester,
+      access: validAccess,
+      ...(cleanReason ? { reason: cleanReason } : {}),
+      status: "pending",
+      createdAt: now,
+    };
+  }
+
+  listAccessRequests(
+    threadId: string,
+    status: SessionAccessRequestStatus | "all" = "pending",
+  ): SessionAccessRequest[] {
+    const sql =
+      status === "all"
+        ? `SELECT id, thread_id, requester, access, reason, status, created_at, resolved_at, resolved_by
+           FROM scratchpad_access_requests
+           WHERE thread_id = ?
+           ORDER BY created_at DESC`
+        : `SELECT id, thread_id, requester, access, reason, status, created_at, resolved_at, resolved_by
+           FROM scratchpad_access_requests
+           WHERE thread_id = ? AND status = ?
+           ORDER BY created_at DESC`;
+    const rows = (
+      status === "all"
+        ? this.db.prepare(sql).all(threadId)
+        : this.db.prepare(sql).all(threadId, status)
+    ) as Array<{
+      id: string;
+      thread_id: string;
+      requester: string;
+      access: string;
+      reason: string | null;
+      status: string;
+      created_at: string;
+      resolved_at: string | null;
+      resolved_by: string | null;
+    }>;
+    return rows.map((r) => ({
+      id: r.id,
+      sessionId: r.thread_id,
+      requester: r.requester,
+      access: SessionGrantAccessSchema.parse(r.access),
+      ...(r.reason ? { reason: r.reason } : {}),
+      status: r.status as SessionAccessRequestStatus,
+      createdAt: r.created_at,
+      ...(r.resolved_at ? { resolvedAt: r.resolved_at } : {}),
+      ...(r.resolved_by ? { resolvedBy: r.resolved_by } : {}),
+    }));
+  }
+
+  resolveAccessRequest(
+    threadId: string,
+    requestId: string,
+    decision: "approved" | "denied",
+    resolvedBy?: string | null,
+  ): { request: SessionAccessRequest; grant?: SessionGrant } {
+    const row = this.db
+      .prepare(
+        `SELECT id, thread_id, requester, access, reason, status, created_at
+         FROM scratchpad_access_requests
+         WHERE id = ? AND thread_id = ?`,
+      )
+      .get(requestId, threadId) as
+      | {
+          id: string;
+          thread_id: string;
+          requester: string;
+          access: string;
+          reason: string | null;
+          status: string;
+          created_at: string;
+        }
+      | undefined;
+    if (!row) throw new Error(`Access request "${requestId}" not found for session "${threadId}"`);
+
+    const now = new Date().toISOString();
+    const resolver = resolvedBy ?? null;
+    this.db
+      .prepare(
+        `UPDATE scratchpad_access_requests
+         SET status = ?, resolved_at = ?, resolved_by = ?
+         WHERE id = ?`,
+      )
+      .run(decision, now, resolver, requestId);
+
+    const access = SessionGrantAccessSchema.parse(row.access);
+    let grant: SessionGrant | undefined;
+    if (decision === "approved") {
+      grant = this.grantAccess(threadId, row.requester, access, resolver);
+    }
+
+    return {
+      request: {
+        id: row.id,
+        sessionId: row.thread_id,
+        requester: row.requester,
+        access,
+        ...(row.reason ? { reason: row.reason } : {}),
+        status: decision,
+        createdAt: row.created_at,
+        resolvedAt: now,
+        ...(resolver ? { resolvedBy: resolver } : {}),
+      },
+      ...(grant ? { grant } : {}),
+    };
+  }
+
+  checkAccess(
+    threadId: string,
+    caller: string | null | undefined,
+    required: SessionGrantAccess,
+    opts?: { isHuman?: boolean },
+  ): SessionAccessCheck {
+    const normCaller = caller?.trim() || null;
+    const meta = this.getSessionMeta(threadId);
+    const accessMode: SessionAccessMode = meta?.accessMode ?? this.defaultAccessMode;
+    const owner = meta?.owner ?? null;
+
+    if (opts?.isHuman) {
+      return { allowed: true, accessMode, owner, required, caller: normCaller };
+    }
+
+    // Session does not exist yet — allow creation
+    if (!meta) {
+      return { allowed: true, accessMode, owner, required, caller: normCaller };
+    }
+
+    // Owner always has full read/write access
+    if (owner && normCaller === owner) {
+      return { allowed: true, accessMode, owner, required, caller: normCaller };
+    }
+
+    // Explicit grant (caller-specific or wildcard "*")
+    const grants = this.listGrants(threadId);
+    const matching = grants.find(
+      (g) => (normCaller && g.grantee === normCaller) || g.grantee === "*",
+    );
+    if (
+      matching &&
+      (matching.access === "write" || (matching.access === "read" && required === "read"))
+    ) {
+      return { allowed: true, accessMode, owner, required, caller: normCaller };
+    }
+
+    if (accessMode === "open") {
+      return { allowed: true, accessMode, owner, required, caller: normCaller };
+    }
+
+    // Legacy ownerless sessions allow anonymous local access unless locked to private
+    if (!owner && normCaller === null && accessMode !== "private") {
+      return { allowed: true, accessMode, owner, required, caller: normCaller };
+    }
+
+    if (accessMode === "read-only" && required === "read") {
+      return { allowed: true, accessMode, owner, required, caller: normCaller };
+    }
+
+    const ownerNote = owner ? ` (owned by "${owner}")` : "";
+    return {
+      allowed: false,
+      reason: `Session "${threadId}" is ${accessMode}${ownerNote}; ${required} access requires permission.`,
+      accessMode,
+      owner,
+      required,
+      caller: normCaller,
+    };
+  }
+
+  listSessions(opts?: ListSessionsOptions): SessionSummary[] {
     const rows = this.db
       .prepare(
         "SELECT thread_id, doc_json, updated_at FROM scratchpad_docs ORDER BY updated_at DESC",
       )
       .all() as Array<{ thread_id: string; doc_json: string; updated_at: string }>;
-    const out: Array<{
-      id: string;
-      title: string;
-      blockCount: number;
-      taskCount: number;
-      openNoteCount: number;
-      revision: number;
-      updatedAt: string;
-    }> = [];
+    const out: SessionSummary[] = [];
     for (const row of rows) {
       try {
         const parsed = ScratchpadDocumentSchema.safeParse(JSON.parse(row.doc_json));
         if (!parsed.success) continue;
         const d = parsed.data;
+        const meta = this.getSessionMeta(d.threadId);
+        const accessMode: SessionAccessMode = meta?.accessMode ?? this.defaultAccessMode;
+        const owner = meta?.owner ?? null;
+        const agent = meta?.agent ?? null;
+        const workspace = meta?.workspace ?? null;
+        const tags = meta?.tags ?? [];
+        const createdAt = meta?.createdAt ?? d.updatedAt;
+
+        if (opts?.owner && owner !== opts.owner) continue;
+        if (opts?.agent && agent !== opts.agent) continue;
+        if (opts?.accessMode && accessMode !== opts.accessMode) continue;
+        if (opts?.tag && !tags.includes(opts.tag)) continue;
+
+        const canRead = this.checkAccess(d.threadId, opts?.caller, "read", {
+          isHuman: opts?.isHuman,
+        }).allowed;
+        const grants = this.listGrants(d.threadId).map((g) => ({
+          grantee: g.grantee,
+          access: g.access,
+        }));
+        const pendingRequestCount = this.listAccessRequests(d.threadId, "pending").length;
+
         out.push({
           id: d.threadId,
-          title: d.title,
-          blockCount: d.blocks.length,
-          taskCount: d.tasks.length,
-          openNoteCount: d.annotations.filter((a) => !a.resolved).length,
+          title: canRead ? d.title : "(private)",
+          ...(canRead && d.subtitle ? { subtitle: d.subtitle } : {}),
+          blockCount: canRead ? d.blocks.length : 0,
+          taskCount: canRead ? d.tasks.length : 0,
+          openNoteCount: canRead
+            ? d.annotations.filter((a) => !a.resolved).length
+            : 0,
           revision: d.revision,
+          createdAt,
           updatedAt: d.updatedAt,
+          owner,
+          agent,
+          workspace,
+          accessMode,
+          tags,
+          grants,
+          pendingRequestCount,
         });
       } catch {
         // skip corrupt rows
@@ -163,6 +676,7 @@ export class ScratchpadStore {
       )
       .run(validated.threadId, validated.threadId, MAX_REVISIONS_PER_THREAD);
 
+    this.ensureSessionMeta(validated.threadId);
     return JSON.parse(json) as ScratchpadDocument;
   }
 
@@ -225,6 +739,15 @@ export class ScratchpadStore {
   delete(threadId: string): boolean {
     this.db
       .prepare("DELETE FROM scratchpad_revisions WHERE thread_id = ?")
+      .run(threadId);
+    this.db
+      .prepare("DELETE FROM scratchpad_session_grants WHERE thread_id = ?")
+      .run(threadId);
+    this.db
+      .prepare("DELETE FROM scratchpad_access_requests WHERE thread_id = ?")
+      .run(threadId);
+    this.db
+      .prepare("DELETE FROM scratchpad_sessions WHERE thread_id = ?")
       .run(threadId);
     const res = this.db
       .prepare("DELETE FROM scratchpad_docs WHERE thread_id = ?")

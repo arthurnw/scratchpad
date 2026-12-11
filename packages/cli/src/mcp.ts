@@ -6,11 +6,16 @@ import {
   ScratchpadBlockSchema,
   ScratchpadPageSchema,
   ScratchpadTaskSchema,
+  SessionAccessModeSchema,
+  SessionGrantAccessSchema,
   TaskPrioritySchema,
   ToneSchema,
   summarizeDocumentForAgent,
+  type SessionAccessMode,
+  type SessionGrantAccess,
 } from "@arthurnw/scratchpad-core";
 import { z } from "zod";
+import { detectCallerFromEnv } from "./caller.ts";
 import {
   createStandaloneContext,
   startHttpServer,
@@ -22,6 +27,8 @@ export async function runMcpServer(opts?: {
   port?: number;
   workspaceRoot?: string;
   skipIfEnv?: string[];
+  caller?: string;
+  defaultAccessMode?: SessionAccessMode;
 }) {
   const skipReason =
     process.env.SCRATCHPAD_DISABLE_MCP === "1" ||
@@ -41,9 +48,41 @@ export async function runMcpServer(opts?: {
   }
 
   const defaultSession = opts?.sessionId ?? "default";
+  const detected = detectCallerFromEnv(opts?.caller);
+  const mcpCaller = detected.caller ?? `mcp:${defaultSession}`;
+  const mcpAgent = detected.agent ?? "mcp";
   const ctx: StandaloneContext = createStandaloneContext({
     workspaceRoot: opts?.workspaceRoot,
+    defaultAccessMode: opts?.defaultAccessMode,
   });
+
+  function checkOrDeny(sid: string, required: SessionGrantAccess) {
+    const check = ctx.store.checkAccess(sid, mcpCaller, required);
+    if (!check.allowed) {
+      return {
+        isError: true as const,
+        content: [
+          {
+            type: "text" as const,
+            text: `${check.reason ?? "Access denied"}\nHint: Call scratchpad_session_access with action "request", sessionId "${sid}", access "${required}", or have the owner grant "${mcpCaller}".`,
+          },
+        ],
+      };
+    }
+    if (required === "write") {
+      ctx.store.ensureSessionMeta(sid, {
+        owner: mcpCaller,
+        agent: mcpAgent,
+        workspace: ctx.workspaceRoot,
+      });
+    }
+    return null;
+  }
+
+  function isOwnerOrUnowned(sid: string): boolean {
+    const meta = ctx.store.getSessionMeta(sid);
+    return !meta || !meta.owner || meta.owner === mcpCaller;
+  }
 
   // Start local HTTP + SSE UI server alongside MCP so the user can view/edit live
   let uiUrl = "";
@@ -84,6 +123,8 @@ export async function runMcpServer(opts?: {
     },
     async (args) => {
       const sid = args.sessionId ?? defaultSession;
+      const denied = checkOrDeny(sid, "write");
+      if (denied) return denied;
       const doc = ctx.store.setDoc(sid, args);
       ctx.publish({ threadId: sid, revision: doc.revision, source: "agent", autoOpen: true });
       return {
@@ -112,6 +153,8 @@ export async function runMcpServer(opts?: {
     },
     async (args) => {
       const sid = args.sessionId ?? defaultSession;
+      const denied = checkOrDeny(sid, "write");
+      if (denied) return denied;
       const doc = ctx.store.upsertBlock(sid, args);
       ctx.publish({ threadId: sid, revision: doc.revision, source: "agent", autoOpen: true });
       return {
@@ -134,6 +177,8 @@ export async function runMcpServer(opts?: {
     },
     async (args) => {
       const sid = args.sessionId ?? defaultSession;
+      const denied = checkOrDeny(sid, "write");
+      if (denied) return denied;
       const doc = ctx.store.removeBlock(sid, args.blockId);
       if (!doc) {
         return { content: [{ type: "text", text: "Scratchpad is empty." }] };
@@ -159,6 +204,8 @@ export async function runMcpServer(opts?: {
     },
     async (args) => {
       const sid = args.sessionId ?? defaultSession;
+      const denied = checkOrDeny(sid, "read");
+      if (denied) return denied;
       const doc = ctx.store.markAgentRead(sid);
       if (!doc) {
         return {
@@ -190,6 +237,8 @@ export async function runMcpServer(opts?: {
     },
     async (args) => {
       const sid = args.sessionId ?? defaultSession;
+      const denied = checkOrDeny(sid, "write");
+      if (denied) return denied;
       const doc = ctx.store.addAnnotation(sid, {
         blockId: args.blockId,
         anchor: args.anchor,
@@ -217,6 +266,8 @@ export async function runMcpServer(opts?: {
     },
     async (args) => {
       const sid = args.sessionId ?? defaultSession;
+      const denied = checkOrDeny(sid, "write");
+      if (denied) return denied;
       let doc = null;
       for (const id of args.annotationIds) {
         try {
@@ -252,6 +303,8 @@ export async function runMcpServer(opts?: {
     },
     async (args) => {
       const sid = args.sessionId ?? defaultSession;
+      const denied = checkOrDeny(sid, "read");
+      if (denied) return denied;
       const tasks = ctx.store.listTasks(sid, {
         status: args.status,
         tag: args.tag,
@@ -293,6 +346,8 @@ export async function runMcpServer(opts?: {
     },
     async (args) => {
       const sid = args.sessionId ?? defaultSession;
+      const denied = checkOrDeny(sid, "write");
+      if (denied) return denied;
       const { doc, task } = ctx.store.addTask(sid, args, true);
       ctx.publish({ threadId: sid, revision: doc.revision, source: "agent" });
       return {
@@ -324,6 +379,8 @@ export async function runMcpServer(opts?: {
     },
     async (args) => {
       const sid = args.sessionId ?? defaultSession;
+      const denied = checkOrDeny(sid, "write");
+      if (denied) return denied;
       const doc = ctx.store.updateTask(sid, args.taskId, args, true);
       ctx.publish({ threadId: sid, revision: doc.revision, source: "agent" });
       return {
@@ -346,6 +403,8 @@ export async function runMcpServer(opts?: {
     },
     async (args) => {
       const sid = args.sessionId ?? defaultSession;
+      const denied = checkOrDeny(sid, "write");
+      if (denied) return denied;
       const doc = ctx.store.removeTask(sid, args.taskId, true);
       ctx.publish({ threadId: sid, revision: doc.revision, source: "agent" });
       return {
@@ -353,6 +412,204 @@ export async function runMcpServer(opts?: {
           { type: "text", text: `Removed task (${args.taskId}).` },
         ],
       };
+    },
+  );
+
+  // Session discovery & cross-session permissions
+  server.tool(
+    "scratchpad_session_list",
+    "List available Scratchpad sessions with metadata (owner, agent, workspace, accessMode, tags, counts, pending requests).",
+    {
+      owner: z.string().min(1).optional(),
+      agent: z.string().min(1).optional(),
+      tag: z.string().min(1).optional(),
+      accessMode: SessionAccessModeSchema.optional(),
+    },
+    async (args) => {
+      const sessions = ctx.store.listSessions({
+        caller: mcpCaller,
+        owner: args.owner,
+        agent: args.agent,
+        tag: args.tag,
+        accessMode: args.accessMode,
+      });
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(sessions, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    "scratchpad_session_access",
+    "Inspect or manage cross-session access permissions (status, set_mode, grant, revoke, request, approve, deny).",
+    {
+      sessionId: z.string().min(1).optional(),
+      action: z.enum([
+        "status",
+        "set_mode",
+        "grant",
+        "revoke",
+        "request",
+        "approve",
+        "deny",
+      ]),
+      mode: SessionAccessModeSchema.optional(),
+      grantee: z.string().min(1).max(200).optional(),
+      access: SessionGrantAccessSchema.optional(),
+      reason: z.string().max(500).optional(),
+      requestId: z.string().min(1).optional(),
+    },
+    async (args) => {
+      const sid = args.sessionId ?? defaultSession;
+      const rev = ctx.store.get(sid)?.revision ?? 0;
+
+      if (args.action === "status") {
+        const meta = ctx.store.getSessionMeta(sid);
+        const grants = isOwnerOrUnowned(sid) ? ctx.store.listGrants(sid) : [];
+        const requests = isOwnerOrUnowned(sid)
+          ? ctx.store.listAccessRequests(sid, "pending")
+          : ctx.store
+              .listAccessRequests(sid, "all")
+              .filter((r) => r.requester === mcpCaller);
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                { caller: mcpCaller, meta, grants, requests },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      }
+
+      if (args.action === "request") {
+        const req = ctx.store.requestAccess(
+          sid,
+          mcpCaller,
+          args.access ?? "read",
+          args.reason,
+        );
+        ctx.publish({ threadId: sid, revision: rev, source: "agent" });
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Requested ${req.access} access to "${sid}" (request ${req.id}, status: ${req.status}).`,
+            },
+          ],
+        };
+      }
+
+      if (!isOwnerOrUnowned(sid)) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: `Only the owning session can perform "${args.action}" on "${sid}".`,
+            },
+          ],
+        };
+      }
+
+      if (args.action === "set_mode") {
+        if (!args.mode) {
+          return {
+            isError: true,
+            content: [{ type: "text", text: "mode is required for set_mode." }],
+          };
+        }
+        const meta = ctx.store.updateSessionMeta(sid, { accessMode: args.mode });
+        ctx.publish({ threadId: sid, revision: rev, source: "agent" });
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Set access mode for "${sid}" to "${meta.accessMode}".`,
+            },
+          ],
+        };
+      }
+
+      if (args.action === "grant") {
+        if (!args.grantee) {
+          return {
+            isError: true,
+            content: [{ type: "text", text: "grantee is required for grant." }],
+          };
+        }
+        const grant = ctx.store.grantAccess(
+          sid,
+          args.grantee,
+          args.access ?? "read",
+          mcpCaller,
+        );
+        ctx.publish({ threadId: sid, revision: rev, source: "agent" });
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Granted ${grant.access} access on "${sid}" to "${grant.grantee}".`,
+            },
+          ],
+        };
+      }
+
+      if (args.action === "revoke") {
+        if (!args.grantee) {
+          return {
+            isError: true,
+            content: [{ type: "text", text: "grantee is required for revoke." }],
+          };
+        }
+        const revoked = ctx.store.revokeAccess(sid, args.grantee);
+        ctx.publish({ threadId: sid, revision: rev, source: "agent" });
+        return {
+          content: [
+            {
+              type: "text",
+              text: revoked
+                ? `Revoked access on "${sid}" for "${args.grantee}".`
+                : `No grant found for "${args.grantee}" on "${sid}".`,
+            },
+          ],
+        };
+      }
+
+      if (args.action === "approve" || args.action === "deny") {
+        if (!args.requestId) {
+          return {
+            isError: true,
+            content: [{ type: "text", text: "requestId is required." }],
+          };
+        }
+        const decision = args.action === "approve" ? "approved" : "denied";
+        const res = ctx.store.resolveAccessRequest(
+          sid,
+          args.requestId,
+          decision,
+          mcpCaller,
+        );
+        ctx.publish({ threadId: sid, revision: rev, source: "agent" });
+        return {
+          content: [
+            {
+              type: "text",
+              text: `${decision === "approved" ? "Approved" : "Denied"} request ${res.request.id} for "${res.request.requester}" (${res.request.access}).`,
+            },
+          ],
+        };
+      }
+
+      return { isError: true, content: [{ type: "text", text: "Unknown action." }] };
     },
   );
 
