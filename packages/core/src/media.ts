@@ -58,9 +58,9 @@ export function saveNoteImageDataUrl(
           : "png";
   const cleanId = threadId.replace(/[^a-zA-Z0-9_-]/g, "_");
   const dir = path.join(baseDir, "note-images", cleanId);
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const filename = `${randomUUID().slice(0, 12)}.${ext}`;
-  fs.writeFileSync(path.join(dir, filename), bytes);
+  fs.writeFileSync(path.join(dir, filename), bytes, { mode: 0o600 });
   return { path: `note-images/${cleanId}/${filename}` };
 }
 
@@ -72,14 +72,25 @@ export function readNoteImageFile(
   baseDir: string,
   relPath: string,
 ): { bytes: Buffer; mime: string } | null {
-  if (!relPath || !relPath.startsWith("note-images/")) return null;
+  if (!relPath || relPath.includes("\0") || !relPath.startsWith("note-images/")) {
+    return null;
+  }
   const root = path.resolve(baseDir, "note-images");
   const target = path.resolve(baseDir, relPath);
   if (!isPathWithin(target, root) || !fs.existsSync(target)) {
     return null;
   }
+  const realRoot = fs.existsSync(root) ? fs.realpathSync(root) : root;
+  const realTarget = fs.realpathSync(target);
+  if (!isPathWithin(realTarget, realRoot)) {
+    return null;
+  }
+  const stat = fs.statSync(realTarget);
+  if (!stat.isFile() || stat.size > MAX_NOTE_IMAGE_BYTES) {
+    return null;
+  }
   return {
-    bytes: fs.readFileSync(target),
-    mime: mimeForImagePath(target, "image/png"),
+    bytes: fs.readFileSync(realTarget),
+    mime: mimeForImagePath(realTarget, "image/png"),
   };
 }

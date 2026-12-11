@@ -1864,12 +1864,18 @@ export class ScratchpadStore {
     const existing = this.get(threadId);
     if (!existing) throw new Error("Scratchpad not found for thread");
 
+    const safeState: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(state)) {
+      if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+      safeState[k] = v;
+    }
+
     let found = false;
     let mergedState: Record<string, unknown> = {};
     const blocks = existing.blocks.map((block) => {
       if (block.id !== blockId || block.type !== "html") return block;
       found = true;
-      mergedState = { ...(block.state ?? {}), ...state };
+      mergedState = { ...(block.state ?? {}), ...safeState };
       return {
         ...block,
         state: mergedState,

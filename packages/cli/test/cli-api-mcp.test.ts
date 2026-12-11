@@ -302,6 +302,45 @@ describe("Scratchpad HTTP REST API", () => {
       });
       assert.equal(otherWriteAfter.status, 200);
 
+      // Security headers present
+      assert.equal(sessRes.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(sessRes.headers.get("x-frame-options"), "SAMEORIGIN");
+      assert.equal(sessRes.headers.get("referrer-policy"), "no-referrer");
+
+      // DNS rebinding protection rejects non-loopback Host header
+      const badHost = await app.request("/api/sessions", {
+        headers: { Host: "evil.example.com:4319" },
+      });
+      assert.equal(badHost.status, 403);
+
+      // Cross-origin & cross-site CSRF protection
+      const badOrigin = await app.request("/api/doc/s1/clear", {
+        method: "POST",
+        headers: { Origin: "https://evil.example.com" },
+      });
+      assert.equal(badOrigin.status, 403);
+
+      const badFetchSite = await app.request("/api/doc/s1/clear", {
+        method: "POST",
+        headers: { "Sec-Fetch-Site": "cross-site" },
+      });
+      assert.equal(badFetchSite.status, 403);
+
+      // Validation errors return 400 (not 500 with stack trace)
+      const invalidPayload = await app.request("/api/doc/s1/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "" }),
+      });
+      assert.equal(invalidPayload.status, 400);
+
+      // /api/snippet rejects directories and paths outside workspace
+      const dirSnippet = await app.request(`/api/snippet?path=${encodeURIComponent(tmp)}`);
+      assert.equal(dirSnippet.status, 404);
+
+      const escapeSnippet = await app.request("/api/snippet?path=/etc/passwd");
+      assert.equal(escapeSnippet.status, 404);
+
       ctx.db.close();
     } finally {
       if (prevConfig === undefined) delete process.env.XDG_CONFIG_HOME;

@@ -47,8 +47,14 @@ function buildSrcdoc(
   blockId: string,
   themeCss: string,
 ): string {
-  const safeStateJson = JSON.stringify(initialState).replace(/</g, "\\u003c");
-  const safeBlockId = JSON.stringify(blockId).replace(/</g, "\\u003c");
+  const safeStateJson = JSON.stringify(initialState)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+  const safeBlockId = JSON.stringify(blockId)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e");
   const bootstrap = `
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; form-action 'none';">
 <style id="__scratchpad_theme__">
@@ -119,7 +125,7 @@ html, body {
 </script>`;
 
   if (/<head[\s>]/i.test(html)) {
-    return html.replace(/<head([^>]*)>/i, `<head$1>${bootstrap}`);
+    return html.replace(/<head([^>]*)>/i, (_match, attrs: string) => `<head${attrs}>${bootstrap}`);
   }
   return `<!doctype html><html><head>${bootstrap}</head><body>${html}</body></html>`;
 }
@@ -152,7 +158,7 @@ html, body {
 </style>`;
 
   if (/<head[\s>]/i.test(html)) {
-    return html.replace(/<head([^>]*)>/i, `<head$1>${themeStyle}`);
+    return html.replace(/<head([^>]*)>/i, (_match, attrs: string) => `<head${attrs}>${themeStyle}`);
   }
   return `<!doctype html>\n<html lang="en">\n<head>${themeStyle}\n</head>\n<body>\n${html}\n</body>\n</html>\n`;
 }
@@ -226,9 +232,15 @@ export function HtmlBlock({
       } else if (
         data.type === "state" &&
         data.payload &&
-        typeof data.payload === "object"
+        typeof data.payload === "object" &&
+        !Array.isArray(data.payload)
       ) {
-        onUpdateState(data.payload as Record<string, unknown>);
+        const cleanPatch: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(data.payload as Record<string, unknown>)) {
+          if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+          cleanPatch[k] = v;
+        }
+        onUpdateState(cleanPatch);
       } else if (
         data.type === "propose" &&
         typeof data.payload?.text === "string"

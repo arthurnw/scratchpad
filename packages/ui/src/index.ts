@@ -21,3 +21,4 @@ export {
   MONO_FONTS,
   type ScratchpadFontPrefs,
 } from "./fonts.ts";
+export { sanitizeMarkdownHtml, sanitizeSvg } from "./sanitize.ts";

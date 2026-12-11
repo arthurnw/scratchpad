@@ -164,21 +164,26 @@ export function renderExportHtml(
   templateHtml: string,
   snapshot: ScratchpadExportSnapshot,
 ): string {
-  const safeJson = JSON.stringify(snapshot).replace(/</g, "\\u003c");
+  const safeJson = JSON.stringify(snapshot)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
   const safeTitle = snapshot.doc.title
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
   const dataTag = `<script id="__SCRATCHPAD_SNAPSHOT__" type="application/json">${safeJson}</script>`;
 
+  // Use replacer functions so `$&`, `$'`, `$$` in JSON or titles are never interpreted as replacement patterns
   let out = templateHtml.replace(
     /<title>[^<]*<\/title>/i,
-    `<title>${safeTitle} — Scratchpad</title>`,
+    () => `<title>${safeTitle} — Scratchpad</title>`,
   );
   if (out.includes("<!--SCRATCHPAD_SNAPSHOT-->")) {
-    out = out.replace("<!--SCRATCHPAD_SNAPSHOT-->", dataTag);
+    out = out.replace("<!--SCRATCHPAD_SNAPSHOT-->", () => dataTag);
   } else {
-    out = out.replace("</head>", `${dataTag}</head>`);
+    out = out.replace("</head>", () => `${dataTag}</head>`);
   }
   return out;
 }

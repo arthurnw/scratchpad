@@ -1,6 +1,7 @@
 import {
   ScratchpadAdapterProvider,
   ScratchpadView,
+  sanitizeMarkdownHtml,
   type ScratchpadAdapter,
   type ScratchpadTransport,
 } from "@arthurnw/scratchpad-ui";
@@ -205,7 +206,10 @@ function StandaloneMarkdown({
   content: string;
   className?: string;
 }) {
-  const html = useMemo(() => String(marked.parse(content)), [content]);
+  const html = useMemo(
+    () => sanitizeMarkdownHtml(String(marked.parse(content))),
+    [content],
+  );
   return (
     <div className={className} dangerouslySetInnerHTML={{ __html: html }} />
   );

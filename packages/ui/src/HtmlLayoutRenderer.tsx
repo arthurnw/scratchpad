@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Button } from "./primitives.tsx";
 import { Icon } from "./primitives.tsx";
+import { escapeHtmlAttr } from "./sanitize.ts";
 import type { AnnotationAnchor } from "@arthurnw/scratchpad-core/schema";
 
 const ALLOWED_TAGS = new Set([
@@ -93,13 +94,56 @@ function parseSafeStyle(raw: string): CSSProperties {
   return result as CSSProperties;
 }
 
+function balanceCssBraces(css: string): string {
+  // Prevent an unmatched `}` inside layout <style> from breaking out of the
+  // `[data-scratchpad-canvas="..."] { ... }` nesting scope into host chrome.
+  let depth = 0;
+  let out = "";
+  let quote: string | null = null;
+  for (let i = 0; i < css.length; i++) {
+    const ch = css[i];
+    if (quote) {
+      out += ch;
+      if (ch === "\\" && i + 1 < css.length) {
+        out += css[++i];
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      out += ch;
+    } else if (ch === "{") {
+      depth++;
+      out += ch;
+    } else if (ch === "}") {
+      if (depth > 0) {
+        depth--;
+        out += ch;
+      }
+    } else {
+      out += ch;
+    }
+  }
+  while (depth > 0) {
+    out += "}";
+    depth--;
+  }
+  return out;
+}
+
 function sanitizeScopedCss(raw: string, scopeAttr: string): string {
-  // Strip @import, expression(), javascript:, and url(...) to keep CSS self-contained and safe
-  const cleaned = raw
-    .replace(/@import[^;]*;?/gi, "")
-    .replace(/url\s*\([^)]*\)/gi, "")
-    .replace(/expression\s*\([^)]*\)/gi, "")
-    .replace(/javascript:/gi, "");
+  // Strip @import, expression(), javascript:, url(...), and </style tags to keep CSS self-contained and safe
+  const cleaned = balanceCssBraces(
+    raw
+      .replace(/<\/style/gi, "")
+      .replace(/@import[^;]*;?/gi, "")
+      .replace(/url\s*\([^)]*\)/gi, "")
+      .replace(/expression\s*\([^)]*\)/gi, "")
+      .replace(/javascript:/gi, "")
+      .replace(/behavior\s*:[^;]*;?/gi, ""),
+  );
   // CSS nesting scopes every selector inside the canvas root so styles cannot leak to BB chrome
   return `[data-scratchpad-canvas="${scopeAttr}"] {\n${cleaned}\n}`;
 }
@@ -196,14 +240,14 @@ function sanitizeInlineHtml(rawHtml: string): string {
     if (tag === "a") {
       const href = el.getAttribute("href") ?? "";
       if (isSafeHref(href)) {
-        const safeHref = href.replace(/"/g, "&quot;");
+        const safeHref = escapeHtmlAttr(href.trim());
         return `<a href="${safeHref}">${inner}</a>`;
       }
       return inner;
     }
     if (tag === "span") {
       const cls = el.getAttribute("class");
-      return cls ? `<span class="${cls.replace(/"/g, "&quot;")}">${inner}</span>` : inner;
+      return cls ? `<span class="${escapeHtmlAttr(cls)}">${inner}</span>` : inner;
     }
     return `<${tag}>${inner}</${tag}>`;
   }

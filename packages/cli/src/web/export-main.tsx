@@ -6,6 +6,8 @@ import type {
 import {
   ScratchpadAdapterProvider,
   ScratchpadView,
+  sanitizeMarkdownHtml,
+  sanitizeSvg,
   type ScratchpadAdapter,
   type ScratchpadTransport,
 } from "@arthurnw/scratchpad-ui";
@@ -32,7 +34,10 @@ function ExportMarkdown({
   content: string;
   className?: string;
 }) {
-  const html = useMemo(() => String(marked.parse(content)), [content]);
+  const html = useMemo(
+    () => sanitizeMarkdownHtml(String(marked.parse(content))),
+    [content],
+  );
   return <div className={className} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
@@ -397,7 +402,8 @@ function ExportApp({ snapshot }: { snapshot: ScratchpadExportSnapshot }) {
         Diff: ExportDiff,
         Code: ExportCode,
         Diagram: ({ blockId, source }) => {
-          const preRendered = snapshot.renderedDiagrams?.[blockId];
+          const rawSvg = snapshot.renderedDiagrams?.[blockId];
+          const preRendered = rawSvg ? sanitizeSvg(rawSvg) : "";
           if (preRendered) {
             return (
               <div

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import Database from "better-sqlite3";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import {
   AcceptanceStatusSchema,
@@ -59,7 +60,7 @@ export function createStandaloneContext(opts?: {
 }): StandaloneContext {
   const dataDir = opts?.dataDir ?? defaultDataDir();
   const workspaceRoot = opts?.workspaceRoot ?? process.cwd();
-  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 
   const db = new Database(path.join(dataDir, "scratchpad.db"));
   db.pragma("journal_mode = WAL");
@@ -96,6 +97,13 @@ export function createStandaloneContext(opts?: {
   };
 }
 
+const MAX_HTTP_BODY_BYTES = 10 * 1024 * 1024;
+const MAX_SNIPPET_BYTES = 2 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+
+const LOOPBACK_HOST_RE = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
+const LOOPBACK_ORIGIN_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
+
 function safeWithin(target: string, root: string): boolean {
   const normRoot = path.resolve(root);
   const normTarget = path.resolve(target);
@@ -121,8 +129,66 @@ function resolveConfinedFile(rawPath: string, workspaceRoot: string): string {
   return real;
 }
 
+function readConfinedFile(
+  rawPath: string,
+  workspaceRoot: string,
+  maxBytes: number,
+): { full: string; bytes: Buffer } {
+  const full = resolveConfinedFile(rawPath, workspaceRoot);
+  const stat = fs.statSync(full);
+  if (!stat.isFile()) {
+    throw new Error("Not a regular file");
+  }
+  if (stat.size > maxBytes) {
+    throw new Error("File exceeds maximum allowed size");
+  }
+  return { full, bytes: fs.readFileSync(full) };
+}
+
 export function createHttpApp(ctx: StandaloneContext): Hono {
   const app = new Hono();
+
+  // Security headers, DNS-rebinding protection, and cross-site CSRF protection
+  app.use("*", async (c, next) => {
+    const host = c.req.header("host");
+    if (host && !LOOPBACK_HOST_RE.test(host.trim())) {
+      return c.text("Forbidden host", 403);
+    }
+
+    const origin = c.req.header("origin");
+    if (origin && !LOOPBACK_ORIGIN_RE.test(origin.trim())) {
+      return c.text("Forbidden origin", 403);
+    }
+
+    const fetchSite = c.req.header("sec-fetch-site")?.toLowerCase();
+    if (fetchSite === "cross-site") {
+      return c.text("Cross-site requests are not allowed", 403);
+    }
+
+    await next();
+
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("X-Frame-Options", "SAMEORIGIN");
+    c.header("Referrer-Policy", "no-referrer");
+  });
+
+  app.use(
+    "/api/*",
+    bodyLimit({
+      maxSize: MAX_HTTP_BODY_BYTES,
+      onError: (c) => c.text("Request body too large", 413),
+    }),
+  );
+
+  app.onError((err, c) => {
+    if (err instanceof z.ZodError) {
+      return c.json({ error: "Invalid request payload", issues: err.issues }, 400);
+    }
+    if (err instanceof SyntaxError) {
+      return c.json({ error: "Malformed JSON payload" }, 400);
+    }
+    return c.json({ error: "Internal server error" }, 500);
+  });
 
   function emit(
     threadId: string,
@@ -911,7 +977,8 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
       const full = resolveConfinedFile(rawPath, ctx.workspaceRoot);
       const mime = IMAGE_MIME[path.extname(full).toLowerCase()];
       if (!mime) return c.text("Unsupported image type", 400);
-      return new Response(fs.readFileSync(full), {
+      const { bytes } = readConfinedFile(rawPath, ctx.workspaceRoot, MAX_IMAGE_BYTES);
+      return new Response(new Uint8Array(bytes), {
         headers: {
           "Content-Type": mime,
           "X-Content-Type-Options": "nosniff",
@@ -931,8 +998,8 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
     const to = c.req.query("to") ? Number(c.req.query("to")) : undefined;
     if (!rawPath) return c.text("Missing path", 400);
     try {
-      const full = resolveConfinedFile(rawPath, ctx.workspaceRoot);
-      const text = fs.readFileSync(full, "utf8");
+      const { bytes } = readConfinedFile(rawPath, ctx.workspaceRoot, MAX_SNIPPET_BYTES);
+      const text = bytes.toString("utf8");
       const lines = text.split(/\r?\n/);
       const startLine = Math.max(1, from ?? 1);
       const endLine = Math.min(lines.length, to ?? lines.length);
