@@ -694,6 +694,7 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
     id: string,
     includeAnnotations: boolean,
     renderedDiagrams?: Record<string, string>,
+    scope?: { pageId?: string; blockId?: string },
   ): Promise<Response> {
     const doc = ctx.store.get(id);
     if (!doc) return new Response("Scratchpad not found", { status: 404 });
@@ -712,6 +713,8 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
     const snapshot = await buildPortableSnapshot(doc, ctx.prefs.get(), {
       includeAnnotations,
       renderedDiagrams,
+      pageId: scope?.pageId,
+      blockId: scope?.blockId,
       readSnippet: async (filePath, from, to) => {
         try {
           const full = resolveConfinedFile(filePath, ctx.workspaceRoot);
@@ -769,12 +772,15 @@ export function createHttpApp(ctx: StandaloneContext): Hono {
       .object({
         includeAnnotations: z.boolean().optional(),
         renderedDiagrams: z.record(z.string(), z.string()).optional(),
+        pageId: z.string().min(1).optional(),
+        blockId: z.string().min(1).optional(),
       })
       .parse(await c.req.json());
     return handleExportRequest(
       c.req.param("id"),
       body.includeAnnotations ?? true,
       body.renderedDiagrams,
+      { pageId: body.pageId, blockId: body.blockId },
     );
   });
 

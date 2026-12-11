@@ -317,11 +317,15 @@ export function App() {
         Icon: StandaloneIcon,
         codeTheme: { mode: "light", name: "github-light" },
       },
-      onExportHtml: async (id, title, renderedDiagrams) => {
+      onExportHtml: async (id, title, renderedDiagrams, options) => {
         const res = await fetch(`/api/doc/${encodeURIComponent(id)}/export`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ renderedDiagrams: renderedDiagrams ?? {} }),
+          body: JSON.stringify({
+            renderedDiagrams: renderedDiagrams ?? {},
+            ...(options?.pageId ? { pageId: options.pageId } : {}),
+            ...(options?.blockId ? { blockId: options.blockId } : {}),
+          }),
         });
         if (!res.ok) throw new Error("Export failed");
         const blob = await res.blob();

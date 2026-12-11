@@ -243,6 +243,7 @@ export interface ScratchpadAdapter {
     sessionId: string,
     title: string,
     renderedDiagrams?: Record<string, string>,
+    options?: { pageId?: string; blockId?: string },
   ) => Promise<void>;
   onCopyText: (text: string) => Promise<boolean>;
   onToastSuccess: (message: string) => void;

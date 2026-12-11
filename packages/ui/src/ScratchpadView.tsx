@@ -297,6 +297,109 @@ function projectBlockWithTasks(
   return block;
 }
 
+function BlockMenuButton({
+  block,
+  themeVars,
+  onExportBlock,
+  onCopyText,
+  onToastSuccess,
+}: {
+  block: ScratchpadBlock;
+  themeVars: Record<string, string>;
+  onExportBlock?: () => void;
+  onCopyText: (text: string) => Promise<boolean>;
+  onToastSuccess: (msg: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onDown(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  const copyableSource =
+    block.type === "html"
+      ? { label: "Copy HTML", text: block.html }
+      : block.type === "markdown"
+        ? { label: "Copy Markdown", text: block.content }
+        : block.type === "diagram"
+          ? { label: "Copy Mermaid", text: block.mermaid }
+          : block.type === "code" && block.content
+            ? { label: "Copy code", text: block.content }
+            : block.type === "diff"
+              ? { label: "Copy patch", text: block.patch }
+              : null;
+
+  return (
+    <div ref={menuRef} className="relative">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-5 w-5 p-0 text-xs text-muted-foreground opacity-60 transition-opacity hover:text-foreground group-hover/block:opacity-100"
+        aria-label="Block actions"
+        onClick={() => setOpen((v) => !v)}
+      >
+        ⋯
+      </Button>
+      {open && (
+        <div className="absolute right-0 top-6 z-40 w-44 rounded-lg border border-border bg-card p-1 text-xs text-card-foreground shadow-lg">
+          {block.type === "html" ? (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                downloadStandaloneHtmlBlock(block, themeVars);
+                onToastSuccess("Exported HTML block");
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <Icon name="Download" fallback="ArrowDown" className="size-3.5 shrink-0" />
+              <span>Export HTML (Block)</span>
+            </button>
+          ) : (
+            onExportBlock && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onExportBlock();
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <Icon name="Download" fallback="ArrowDown" className="size-3.5 shrink-0" />
+                <span>Export HTML (Block)</span>
+              </button>
+            )
+          )}
+          {copyableSource && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                void onCopyText(copyableSource.text).then((ok) => {
+                  if (ok) onToastSuccess(`Copied ${copyableSource.label.replace(/^Copy /, "")}`);
+                });
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <Icon name="Copy" className="size-3.5 shrink-0" />
+              <span>{copyableSource.label}</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface ScratchpadViewProps {
   threadId: string;
 }
@@ -1157,6 +1260,23 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
     setComposeReq({ blockId, scopeLabel, anchor, point });
   }
 
+  function captureRenderedDiagrams(): Record<string, string> {
+    const renderedDiagrams: Record<string, string> = {};
+    const root = scrollContainerRef.current;
+    if (root) {
+      for (const el of Array.from(
+        root.querySelectorAll("[data-scratchpad-diagram]"),
+      )) {
+        const bid = el.getAttribute("data-scratchpad-diagram");
+        const svg = el.querySelector("svg");
+        if (bid && svg) {
+          renderedDiagrams[bid] = svg.outerHTML;
+        }
+      }
+    }
+    return renderedDiagrams;
+  }
+
   function renderMountedBlock(
     block: ScratchpadBlock,
     variant: "card" | "compact",
@@ -1184,6 +1304,25 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
         variant={variant}
         hasInternalNoteButton={hasInternalNoteButton}
         justUpdated={recentlyUpdatedIds.has(block.id)}
+        headerActions={
+          <BlockMenuButton
+            block={block}
+            themeVars={activeTheme.vars}
+            onExportBlock={
+              onExportHtml
+                ? () =>
+                    void onExportHtml(
+                      threadId,
+                      block.title ? `${doc!.title} — ${block.title}` : doc!.title,
+                      captureRenderedDiagrams(),
+                      { blockId: block.id },
+                    )
+                : undefined
+            }
+            onCopyText={onCopyText}
+            onToastSuccess={onToastSuccess}
+          />
+        }
         onStartAnnotate={(anchor, point) =>
           openComposer(block.id, anchor ?? { kind: "block" }, point)
         }
@@ -1748,57 +1887,55 @@ export function ScratchpadView({ threadId }: ScratchpadViewProps) {
                       <Icon name="RotateCcw" className="size-3.5" />
                       <span>Version history</span>
                     </button>
-                    {visibleBlocks
-                      .filter(
-                        (b): b is Extract<ScratchpadBlock, { type: "html" }> =>
-                          b.type === "html",
-                      )
-                      .map((hb) => (
-                        <button
-                          key={hb.id}
-                          type="button"
-                          onClick={() => {
-                            setSettingsOpen(false);
-                            downloadStandaloneHtmlBlock(hb, activeTheme.vars);
-                            onToastSuccess(
-                              `Saved ${hb.title || hb.id} as standalone HTML`,
-                            );
-                          }}
-                          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                        >
-                          <Icon name="FileCode" fallback="Download" className="size-3.5 shrink-0" />
-                          <span className="truncate">
-                            Save HTML{hb.title ? `: ${hb.title}` : ""}
-                          </span>
-                        </button>
-                      ))}
                     {onExportHtml && (
                       <button
                         type="button"
                         onClick={() => {
                           setSettingsOpen(false);
-                          // Capture any already-rendered diagram SVGs so exported HTML needs zero Mermaid JS
-                          const renderedDiagrams: Record<string, string> = {};
-                          const root = scrollContainerRef.current;
-                          if (root) {
-                            for (const el of Array.from(
-                              root.querySelectorAll("[data-scratchpad-diagram]"),
-                            )) {
-                              const bid = el.getAttribute("data-scratchpad-diagram");
-                              const svg = el.querySelector("svg");
-                              if (bid && svg) {
-                                renderedDiagrams[bid] = svg.outerHTML;
-                              }
-                            }
-                          }
-                          void onExportHtml(threadId, doc.title, renderedDiagrams);
+                          void onExportHtml(
+                            threadId,
+                            doc.title,
+                            captureRenderedDiagrams(),
+                          );
                         }}
                         className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                       >
-                        <Icon name="Download" fallback="ArrowDown" className="size-3.5" />
+                        <Icon name="Download" fallback="ArrowDown" className="size-3.5 shrink-0" />
                         <span>Export HTML</span>
                       </button>
                     )}
+                    {!isMyNotesTab &&
+                      (hasMultiplePages ||
+                        (visibleBlocks.length === 1 &&
+                          visibleBlocks[0].type === "html")) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSettingsOpen(false);
+                            if (
+                              visibleBlocks.length === 1 &&
+                              visibleBlocks[0].type === "html"
+                            ) {
+                              downloadStandaloneHtmlBlock(
+                                visibleBlocks[0],
+                                activeTheme.vars,
+                              );
+                              onToastSuccess("Exported current HTML");
+                            } else if (onExportHtml && activePage) {
+                              void onExportHtml(
+                                threadId,
+                                `${doc.title} — ${activePage.title}`,
+                                captureRenderedDiagrams(),
+                                { pageId: activePage.id },
+                              );
+                            }
+                          }}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        >
+                          <Icon name="FileCode" fallback="Download" className="size-3.5 shrink-0" />
+                          <span>Export HTML (Current)</span>
+                        </button>
+                      )}
 
                     <div className="my-1 border-t border-border/60" />
                     <button

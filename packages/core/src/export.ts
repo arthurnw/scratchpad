@@ -25,6 +25,10 @@ export interface ExportResolvers {
   readNoteImageDataUrl?: (relPath: string) => Promise<string | null>;
   includeAnnotations?: boolean;
   renderedDiagrams?: Record<string, string>;
+  /** Export only a single sub-tab page by id */
+  pageId?: string;
+  /** Export only a single block by id */
+  blockId?: string;
 }
 
 function isRemoteOrDataUrl(src: string): boolean {
@@ -36,10 +40,41 @@ function isRemoteOrDataUrl(src: string): boolean {
 }
 
 export async function buildPortableSnapshot(
-  doc: ScratchpadDocument,
+  rawDoc: ScratchpadDocument,
   prefs: ScratchpadPrefs,
   resolvers: ExportResolvers = {},
 ): Promise<ScratchpadExportSnapshot> {
+  // Optional scoping to a single sub-tab page or single block
+  let doc = rawDoc;
+  if (resolvers.blockId) {
+    const target = rawDoc.blocks.find((b) => b.id === resolvers.blockId);
+    if (target) {
+      doc = {
+        ...rawDoc,
+        title: target.title ? `${rawDoc.title} — ${target.title}` : rawDoc.title,
+        layout: undefined,
+        pages: undefined,
+        blocks: [target],
+        annotations: rawDoc.annotations.filter((a) => a.blockId === target.id),
+      };
+    }
+  } else if (resolvers.pageId && rawDoc.pages) {
+    const page = rawDoc.pages.find((p) => p.id === resolvers.pageId);
+    if (page) {
+      const idSet = new Set(page.blockIds);
+      doc = {
+        ...rawDoc,
+        title: `${rawDoc.title} — ${page.title}`,
+        layout: page.layout,
+        pages: undefined,
+        blocks: rawDoc.blocks.filter((b) => idSet.has(b.id)),
+        annotations: rawDoc.annotations.filter(
+          (a) => a.blockId === "__canvas__" || idSet.has(a.blockId),
+        ),
+      };
+    }
+  }
+
   const blocks: ScratchpadBlock[] = [];
 
   for (const block of doc.blocks) {
