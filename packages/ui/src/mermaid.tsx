@@ -63,8 +63,8 @@ export function HandDrawnMermaid({
         fontSize: "13px",
         primaryColor: bg,
         primaryTextColor: fg,
-        primaryBorderColor: primary,
-        lineColor: isDark ? "#94a3b8" : "#57534e",
+        primaryBorderColor: border,
+        lineColor: isDark ? "#64748b" : "#8a8175",
         secondaryColor: muted,
         secondaryTextColor: fg,
         secondaryBorderColor: border,
@@ -74,9 +74,33 @@ export function HandDrawnMermaid({
         clusterBkg: muted,
         clusterBorder: border,
         edgeLabelBackground: bg,
-        nodeBorder: primary,
+        nodeBorder: border,
         mainBkg: bg,
       },
+      themeCSS: `
+        .node rect, .node .basic.label-container {
+          rx: 10px;
+          ry: 10px;
+          stroke-width: 1.35px !important;
+          filter: drop-shadow(0 1px 2px ${isDark ? "rgba(0,0,0,0.28)" : "rgba(28,25,23,0.06)"});
+        }
+        .cluster rect {
+          rx: 14px;
+          ry: 14px;
+          stroke-width: 1.15px !important;
+        }
+        .edgePath .path, .flowchart-link {
+          stroke-width: 1.5px !important;
+        }
+        .nodeLabel, .label {
+          font-weight: 500;
+        }
+        .cluster-label .nodeLabel {
+          font-weight: 600;
+          font-size: 12px;
+          letter-spacing: 0.01em;
+        }
+      `,
       flowchart: {
         curve: "basis",
         padding: 16,
@@ -94,7 +118,16 @@ export function HandDrawnMermaid({
       .render(renderId, source)
       .then((res) => {
         if (!cancelled) {
-          setSvg(res.svg);
+          // Ensure rounded corners work in both browsers and SVG-to-PNG export
+          // (where SVG rx/ry attributes are honored even if CSS rx is ignored).
+          const softened = res.svg.replace(
+            /<rect\b([^>]*class="[^"]*(?:label-container|outer)[^"]*"[^>]*)>/g,
+            (match, attrs: string) => {
+              if (/\brx=/.test(attrs)) return match;
+              return `<rect${attrs} rx="10" ry="10">`;
+            },
+          );
+          setSvg(softened);
           setError(null);
         }
       })
