@@ -53,8 +53,7 @@ export function HandDrawnMermaid({
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
-      look: "handDrawn",
-      handDrawnSeed: 42,
+      look: "neo",
       theme: "base",
       themeVariables: {
         darkMode: isDark,
