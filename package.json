@@ -7,7 +7,7 @@
   ],
   "scripts": {
     "test": "npm test --workspace=@arthurnw/scratchpad-core && npm test --workspace=@arthurnw/scratchpad-cli",
-    "build": "npm run build --workspace=@arthurnw/scratchpad-cli",
+    "build": "npm run build --workspace=@arthurnw/scratchpad-ui && npm run build --workspace=@arthurnw/scratchpad-cli",
     "typecheck": "npm run typecheck --workspace=@arthurnw/scratchpad-core && npm run typecheck --workspace=@arthurnw/scratchpad-ui && npm run typecheck --workspace=@arthurnw/scratchpad-cli"
   }
 }
