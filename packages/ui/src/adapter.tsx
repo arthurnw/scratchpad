@@ -1,0 +1,205 @@
+import {
+  createContext,
+  useContext,
+  type ComponentType,
+  type ReactNode,
+} from "react";
+import type {
+  AcceptanceStatus,
+  AnnotationAnchor,
+  ChecklistStatus,
+  InputValue,
+  ScratchpadDocument,
+  ScratchpadPrefs,
+  ScratchpadPrefsPatch,
+  ScratchpadRevisionSummary,
+  ScratchpadUpdateSignal,
+} from "@arthurnw/scratchpad-core/schema";
+
+export type ChecklistEditAction =
+  | { kind: "add"; title: string; detail?: string; tag?: string }
+  | {
+      kind: "edit";
+      itemId: string;
+      title: string;
+      detail?: string;
+      tag?: string;
+    }
+  | { kind: "remove"; itemId: string }
+  | { kind: "reorder"; itemIds: string[] };
+
+export type TableRowsAction =
+  | { kind: "add" }
+  | { kind: "remove"; rowIndex: number };
+
+export interface ScratchpadTransport {
+  get(sessionId: string): Promise<ScratchpadDocument | null>;
+  toggleChecklistItem(
+    sessionId: string,
+    blockId: string,
+    itemId: string,
+    status: ChecklistStatus,
+  ): Promise<ScratchpadDocument>;
+  editChecklist(
+    sessionId: string,
+    blockId: string,
+    action: ChecklistEditAction,
+  ): Promise<ScratchpadDocument>;
+  updateMarkdown(
+    sessionId: string,
+    blockId: string,
+    content: string,
+  ): Promise<ScratchpadDocument>;
+  updateTableCell(
+    sessionId: string,
+    blockId: string,
+    rowIndex: number,
+    colKey: string,
+    value: string | number | boolean | null,
+  ): Promise<ScratchpadDocument>;
+  editTableRows(
+    sessionId: string,
+    blockId: string,
+    action: TableRowsAction,
+  ): Promise<ScratchpadDocument>;
+  updateDecision(
+    sessionId: string,
+    blockId: string,
+    patch: {
+      weights?: Record<string, number>;
+      selectedOptionId?: string | null;
+    },
+  ): Promise<ScratchpadDocument>;
+  updateInputs(
+    sessionId: string,
+    blockId: string,
+    values: Record<string, InputValue>,
+  ): Promise<ScratchpadDocument>;
+  moveBoardCard(
+    sessionId: string,
+    blockId: string,
+    cardId: string,
+    targetColumnId: string,
+    targetIndex?: number,
+  ): Promise<ScratchpadDocument>;
+  updateAcceptanceStatus(
+    sessionId: string,
+    blockId: string,
+    itemId: string,
+    status: AcceptanceStatus,
+  ): Promise<ScratchpadDocument>;
+  selectVariant(
+    sessionId: string,
+    blockId: string,
+    selectedId: string | null,
+  ): Promise<ScratchpadDocument>;
+  updateHtmlState(
+    sessionId: string,
+    blockId: string,
+    state: Record<string, unknown>,
+  ): Promise<ScratchpadDocument>;
+  updateLayout(
+    sessionId: string,
+    layout: string,
+    meta?: { summary?: string; before?: string; after?: string },
+  ): Promise<ScratchpadDocument>;
+  addAnnotation(
+    sessionId: string,
+    blockId: string,
+    body: string,
+    anchor?: AnnotationAnchor,
+    images?: string[],
+  ): Promise<ScratchpadDocument>;
+  resolveAnnotation(
+    sessionId: string,
+    annotationId: string,
+    resolved: boolean,
+  ): Promise<ScratchpadDocument>;
+  deleteAnnotation(
+    sessionId: string,
+    annotationId: string,
+  ): Promise<ScratchpadDocument>;
+  replyAnnotation(
+    sessionId: string,
+    annotationId: string,
+    body: string,
+    images?: string[],
+  ): Promise<ScratchpadDocument>;
+  uploadNoteImage(
+    sessionId: string,
+    dataUrl: string,
+  ): Promise<{ path: string }>;
+  clearPendingEdits(sessionId: string): Promise<ScratchpadDocument | null>;
+  clear(sessionId: string): Promise<{ ok: true }>;
+  loadSnippet(
+    sessionId: string,
+    path: string,
+    from?: number,
+    to?: number,
+  ): Promise<{ content: string; path: string; startLine: number }>;
+  listRevisions(sessionId: string): Promise<ScratchpadRevisionSummary[]>;
+  restoreRevision(
+    sessionId: string,
+    revision: number,
+  ): Promise<ScratchpadDocument>;
+  getPrefs(): Promise<ScratchpadPrefs>;
+  updatePrefs(patch: ScratchpadPrefsPatch): Promise<ScratchpadPrefs>;
+  subscribe(
+    sessionId: string,
+    onSignal: (signal: ScratchpadUpdateSignal) => void,
+  ): () => void;
+  resolveImageUrl(sessionId: string, src: string): string;
+  resolveNoteImageUrl(relPath: string): string;
+}
+
+export interface ScratchpadRenderers {
+  Markdown: ComponentType<{ content: string; className?: string }>;
+  Diff: ComponentType<{
+    patch: string;
+    path: string;
+    view?: "unified" | "split";
+  }>;
+  Icon: ComponentType<{
+    name: string;
+    fallback?: string;
+    className?: string;
+  }>;
+  codeTheme: { mode: "light" | "dark"; name: string };
+}
+
+export interface ScratchpadAdapter {
+  transport: ScratchpadTransport;
+  renderers: ScratchpadRenderers;
+  onInsertToChat?: (text: string) => void;
+  onSendToAgent?: (text: string) => Promise<void>;
+  onCopyText: (text: string) => Promise<boolean>;
+  onToastSuccess: (message: string) => void;
+  onToastError: (fallbackMessage: string, error?: unknown) => void;
+  onAgentAutoOpen?: () => void;
+}
+
+const AdapterContext = createContext<ScratchpadAdapter | null>(null);
+
+export function ScratchpadAdapterProvider({
+  adapter,
+  children,
+}: {
+  adapter: ScratchpadAdapter;
+  children: ReactNode;
+}) {
+  return (
+    <AdapterContext.Provider value={adapter}>
+      {children}
+    </AdapterContext.Provider>
+  );
+}
+
+export function useScratchpadAdapter(): ScratchpadAdapter {
+  const ctx = useContext(AdapterContext);
+  if (!ctx) {
+    throw new Error(
+      "useScratchpadAdapter must be used inside <ScratchpadAdapterProvider>",
+    );
+  }
+  return ctx;
+}

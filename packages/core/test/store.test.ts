@@ -1,0 +1,353 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import Database from "better-sqlite3";
+import {
+  formatAnnotationsForChat,
+  formatTextDiffSnippet,
+  summarizeDocumentForAgent,
+} from "../src/format.ts";
+import { ScratchpadPrefsStore } from "../src/prefs.ts";
+import { MIGRATIONS, ScratchpadStore } from "../src/store.ts";
+
+function createStore() {
+  const db = new Database(":memory:");
+  for (const sql of MIGRATIONS) {
+    db.exec(sql);
+  }
+  return new ScratchpadStore(db);
+}
+
+describe("ScratchpadStore", () => {
+  it("creates, reads, and incrementally updates blocks while preserving annotations", () => {
+    const store = createStore();
+
+    const doc1 = store.setDoc("thr_1", {
+      title: "Auth migration plan",
+      subtitle: "Phase 1",
+      blocks: [
+        {
+          id: "intro",
+          type: "markdown",
+          title: "Overview",
+          content: "Move session cookies to signed JWTs.",
+        },
+        {
+          id: "tasks",
+          type: "checklist",
+          title: "Steps",
+          items: [
+            { id: "t1", title: "Add key rotation", status: "todo" },
+            { id: "t2", title: "Update middleware", status: "in_progress" },
+          ],
+        },
+      ],
+    });
+
+    assert.equal(doc1.revision, 1);
+    assert.equal(doc1.blocks.length, 2);
+    assert.equal(store.getAmbientHint("thr_1"), null);
+
+    // User adds a quote annotation and checks off an item
+    const doc2 = store.addAnnotation("thr_1", {
+      blockId: "intro",
+      anchor: { kind: "quote", quote: "signed JWTs" },
+      body: "Use short-lived tokens + refresh rotation.",
+    });
+    assert.equal(doc2.annotations.length, 1);
+    assert.equal(doc2.userMutatedSinceAgentRead, true);
+
+    const doc3 = store.toggleChecklistItem("thr_1", "tasks", "t1", "done");
+    const tasksBlock = doc3.blocks.find((b) => b.id === "tasks");
+    assert.equal(tasksBlock?.type, "checklist");
+    if (tasksBlock?.type === "checklist") {
+      assert.equal(tasksBlock.items[0].status, "done");
+    }
+
+    // Ambient hint should report both the annotation and user edits
+    const hint = store.getAmbientHint("thr_1");
+    assert.ok(hint?.includes("1 unresolved user annotation"));
+    assert.ok(hint?.includes("1 manual user edit"));
+
+    // Agent upserts a new block — existing annotation is preserved
+    const doc4 = store.upsertBlock("thr_1", {
+      block: {
+        id: "metrics",
+        type: "metrics",
+        items: [{ label: "Latency", value: 42, unit: "ms" }],
+      },
+      position: "start",
+    });
+    assert.equal(doc4.blocks[0].id, "metrics");
+    assert.equal(doc4.annotations.length, 1);
+    assert.equal(doc4.userMutatedSinceAgentRead, false);
+
+    // Agent reads & formats
+    const summary = summarizeDocumentForAgent(doc4);
+    assert.ok(summary.includes("Auth migration plan"));
+    assert.ok(summary.includes("signed JWTs"));
+    assert.ok(summary.includes("[done] (t1) Add key rotation"));
+
+    // Format for chat
+    const chatText = formatAnnotationsForChat(doc4, true);
+    assert.ok(chatText.includes("Use short-lived tokens + refresh rotation."));
+
+    // Agent reads (clears pending edits) and resolves annotation -> clears ambient hint
+    store.markAgentRead("thr_1");
+    // Agent resolves with a reply -> reply nests inside the thread, not as a separate note
+    const noteId = doc4.annotations[0].id;
+    const resolvedDoc = store.resolveAnnotation(
+      "thr_1",
+      noteId,
+      true,
+      true,
+      "Updated to use short-lived tokens.",
+    );
+    assert.equal(resolvedDoc.annotations.length, 1);
+    assert.equal(resolvedDoc.annotations[0].replies.length, 1);
+    assert.equal(resolvedDoc.annotations[0].replies[0].author, "agent");
+    assert.equal(store.getAmbientHint("thr_1"), null);
+
+    // User replying to a resolved thread reopens it
+    const reopened = store.replyToAnnotation("thr_1", noteId, {
+      body: "What about refresh token TTL?",
+      author: "user",
+    });
+    assert.equal(reopened.annotations[0].resolved, false);
+    assert.equal(reopened.annotations[0].replies.length, 2);
+  });
+
+  it("updates decision weights and selected option", () => {
+    const store = createStore();
+    store.setDoc("thr_2", {
+      title: "DB choice",
+      blocks: [
+        {
+          id: "dec",
+          type: "decision",
+          criteria: [
+            { id: "ops", label: "Ops simplicity", weight: 5 },
+            { id: "scale", label: "Write scale", weight: 5 },
+          ],
+          options: [
+            { id: "sqlite", name: "SQLite", scores: { ops: 10, scale: 4 } },
+            { id: "pg", name: "Postgres", scores: { ops: 6, scale: 9 } },
+          ],
+        },
+      ],
+    });
+
+    const updatedWeightsOnly = store.updateDecision("thr_2", "dec", {
+      weights: { ops: 8 },
+    });
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(
+        updatedWeightsOnly.blocks[0],
+        "selectedOptionId",
+      ),
+      false,
+    );
+
+    const updated = store.updateDecision("thr_2", "dec", {
+      weights: { ops: 9 },
+      selectedOptionId: "sqlite",
+    });
+    const block = updated.blocks[0];
+    assert.equal(block.type, "decision");
+    if (block.type === "decision") {
+      assert.equal(block.criteria[0].weight, 9);
+      assert.equal(block.selectedOptionId, "sqlite");
+    }
+    assert.equal(updated.pendingEdits.length, 1);
+
+    const chatText = formatAnnotationsForChat(updated, true);
+    assert.ok(chatText.includes("Selected option: SQLite"));
+    assert.ok(chatText.includes("Ops simplicity=9"));
+  });
+
+  it("tracks pending manual edits and clears them after send or agent read", () => {
+    const store = createStore();
+    store.setDoc("thr_4", {
+      title: "Co-edit test",
+      layout: "<p>Hello world</p>",
+      blocks: [
+        {
+          id: "tasks",
+          type: "checklist",
+          items: [{ id: "i1", title: "Draft spec", status: "todo" }],
+        },
+        {
+          id: "tbl",
+          type: "table",
+          columns: [{ key: "name", label: "Name" }],
+          rows: [{ name: "Alpha" }],
+        },
+      ],
+    });
+
+    store.updateLayout("thr_4", "<p>Hello team</p>", {
+      summary: "Edited <p> text",
+      before: "Hello world",
+      after: "Hello team",
+    });
+    store.editChecklist("thr_4", "tasks", { kind: "add", title: "Ship v1" });
+    const afterTable = store.updateTableCell("thr_4", "tbl", 0, "name", "Beta");
+
+    assert.equal(afterTable.pendingEdits.length, 3);
+    const chat = formatAnnotationsForChat(afterTable, true);
+    assert.ok(chat.includes("### Manual edits (3)"));
+    assert.ok(chat.includes("Hello world"));
+    assert.ok(chat.includes("Hello team"));
+    assert.ok(chat.includes("Ship v1"));
+    assert.ok(chat.includes("Beta"));
+
+    const cleared = store.clearPendingEdits("thr_4");
+    assert.equal(cleared?.pendingEdits.length, 0);
+  });
+
+  it("centers diff snippets on changes beyond the first 140 characters", () => {
+    const prefix = "A".repeat(180);
+    const diff = formatTextDiffSnippet(
+      `${prefix} old ending here`,
+      `${prefix} new ending here`,
+    );
+    assert.ok(diff.includes("old ending here"));
+    assert.ok(diff.includes("new ending here"));
+  });
+
+  it("updates interactive inputs block and records coalesced pending edits", () => {
+    const store = createStore();
+    store.setDoc("thr_5", {
+      title: "Tuning",
+      blocks: [
+        {
+          id: "cfg",
+          type: "inputs",
+          fields: [
+            { id: "tokens", type: "slider", label: "Max tokens", min: 5, max: 50, defaultValue: 20, unit: "k" },
+            { id: "cache", type: "toggle", label: "Enable cache", defaultValue: true },
+          ],
+        },
+      ],
+    });
+
+    store.updateInputs("thr_5", "cfg", { tokens: 30 });
+    const next = store.updateInputs("thr_5", "cfg", { cache: false });
+
+    assert.equal(next.pendingEdits.length, 1);
+    const chat = formatAnnotationsForChat(next, true);
+    assert.ok(chat.includes("Max tokens=30"));
+    assert.ok(chat.includes("Enable cache=false"));
+
+    const summary = summarizeDocumentForAgent(next);
+    assert.ok(summary.includes("Max tokens=30"));
+  });
+
+  it("records revision history and restores prior revisions cleanly", () => {
+    const store = createStore();
+    const r1 = store.setDoc("thr_6", {
+      title: "Version 1",
+      blocks: [{ id: "m1", type: "markdown", content: "Original text" }],
+    });
+    const r2 = store.updateMarkdownBlock("thr_6", "m1", "Edited text");
+    assert.equal(r2.revision, r1.revision + 1);
+
+    const revs = store.listRevisions("thr_6");
+    assert.equal(revs.length, 2);
+    assert.equal(revs[0].revision, r2.revision);
+    assert.equal(revs[1].revision, r1.revision);
+
+    const restored = store.restoreRevision("thr_6", r1.revision);
+    assert.equal(restored.revision, r2.revision + 1);
+    const blk = restored.blocks[0];
+    assert.equal(blk.type, "markdown");
+    if (blk.type === "markdown") {
+      assert.equal(blk.content, "Original text");
+    }
+  });
+
+  it("supports board card moves, acceptance toggles, and variant picks", () => {
+    const store = createStore();
+    store.setDoc("thr_7", {
+      title: "v2 blocks",
+      blocks: [
+        {
+          id: "kanban",
+          type: "board",
+          columns: [
+            { id: "todo", title: "To Do", cards: [{ id: "c1", title: "Build MCP" }] },
+            { id: "done", title: "Done", cards: [] },
+          ],
+        },
+        {
+          id: "acc",
+          type: "acceptance",
+          items: [{ id: "a1", criterion: "Tests pass", status: "pending" }],
+        },
+        {
+          id: "var",
+          type: "variants",
+          options: [
+            { id: "v1", label: "Option A" },
+            { id: "v2", label: "Option B" },
+          ],
+        },
+      ],
+    });
+
+    const d1 = store.moveBoardCard("thr_7", "kanban", "c1", "done");
+    const board = d1.blocks[0];
+    assert.equal(board.type, "board");
+    if (board.type === "board") {
+      assert.equal(board.columns[0].cards.length, 0);
+      assert.equal(board.columns[1].cards[0].id, "c1");
+    }
+
+    const d2 = store.updateAcceptanceStatus("thr_7", "acc", "a1", "passed");
+    const d3 = store.selectVariant("thr_7", "var", "v2");
+    assert.equal(d3.pendingEdits.length, 3);
+    const summary = summarizeDocumentForAgent(d3);
+    assert.ok(summary.includes("Done (1)"));
+    assert.ok(summary.includes("1/1 passed"));
+    assert.ok(summary.includes("selected=Option B"));
+  });
+
+  it("deletes scratchpad on clear", () => {
+    const store = createStore();
+    store.setDoc("thr_3", {
+      blocks: [{ id: "m1", type: "markdown", content: "hi" }],
+    });
+    assert.ok(store.get("thr_3"));
+    assert.equal(store.delete("thr_3"), true);
+    assert.equal(store.get("thr_3"), null);
+  });
+
+  it("reads and atomically updates per-machine prefs.json", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sp-prefs-"));
+    try {
+      const prefsPath = path.join(tmpDir, "prefs.json");
+      const prefs = new ScratchpadPrefsStore(prefsPath);
+      assert.equal(prefs.get().theme, "paper");
+      assert.equal(prefs.get().fonts.scale, 1);
+
+      const updated = prefs.update({
+        theme: "midnight",
+        fonts: { heading: "hedvig-serif", scale: 1.15 },
+        railWidth: 320,
+      });
+      assert.equal(updated.theme, "midnight");
+      assert.equal(updated.fonts.heading, "hedvig-serif");
+      assert.equal(updated.fonts.body, "geist");
+      assert.equal(updated.fonts.scale, 1.15);
+      assert.equal(updated.railWidth, 320);
+
+      // Fresh instance reads persisted file
+      const reloaded = new ScratchpadPrefsStore(prefsPath).get();
+      assert.deepEqual(reloaded, updated);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

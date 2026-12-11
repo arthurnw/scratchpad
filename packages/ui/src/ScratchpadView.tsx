@@ -1,0 +1,2044 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  useScratchpadAdapter,
+  type ChecklistEditAction,
+  type TableRowsAction,
+} from "./adapter.tsx";
+import { Button, Icon } from "./primitives.tsx";
+import {
+  blockLabel,
+  formatAnnotationsForChat,
+  formatSingleEditForChat,
+} from "@arthurnw/scratchpad-core/format";
+import {
+  DEFAULT_PREFS,
+  type AcceptanceStatus,
+  type AnnotationAnchor,
+  type ChecklistStatus,
+  type InputValue,
+  type ScratchpadBlock,
+  type ScratchpadDocument,
+  type ScratchpadPrefsPatch,
+} from "@arthurnw/scratchpad-core/schema";
+import { AnnotationThread } from "./AnnotationThread";
+import { BlockShell, type AnnotationDisplayMode } from "./BlockShell";
+import {
+  FloatingNoteComposer,
+  type FloatingComposeRequest,
+} from "./FloatingNoteComposer";
+import {
+  HtmlLayoutRenderer,
+  extractReferencedBlockIds,
+} from "./HtmlLayoutRenderer";
+import { NotesSidebar } from "./NotesSidebar";
+import { AcceptanceBlock } from "./blocks/AcceptanceBlock";
+import { BoardBlock } from "./blocks/BoardBlock";
+import { ChartBlock } from "./blocks/ChartBlock";
+import { ChecklistBlock } from "./blocks/ChecklistBlock";
+import { CodeBlock } from "./blocks/CodeBlock";
+import { CodeTourBlock } from "./blocks/CodeTourBlock";
+import { CompareBlock } from "./blocks/CompareBlock";
+import { DecisionBlock } from "./blocks/DecisionBlock";
+import { DiagramBlock } from "./blocks/DiagramBlock";
+import { DiffBlock } from "./blocks/DiffBlock";
+import { HtmlBlock } from "./blocks/HtmlBlock";
+import { ImageBlock } from "./blocks/ImageBlock";
+import { InputsBlock } from "./blocks/InputsBlock";
+import { MarkdownBlock } from "./blocks/MarkdownBlock";
+import { MetricsBlock } from "./blocks/MetricsBlock";
+import { TableBlock } from "./blocks/TableBlock";
+import { TimelineBlock } from "./blocks/TimelineBlock";
+import { VariantsBlock } from "./blocks/VariantsBlock";
+import {
+  BODY_FONTS,
+  DEFAULT_FONT_PREFS,
+  FONT_PAIRINGS,
+  HEADING_FONTS,
+  MONO_FONTS,
+  ensureAllFontsLoaded,
+  ensurePrefsFontsLoaded,
+  fontPrefsSummary,
+  fontStyleVars,
+  type ScratchpadFontPrefs,
+} from "./fonts";
+import {
+  SCRATCHPAD_THEMES,
+  SCRATCHPAD_THEME_ORDER,
+  themeStyleVars,
+  type ScratchpadThemeId,
+} from "./themes";
+
+const ANNOTATION_MODE_ORDER: AnnotationDisplayMode[] = [
+  "sidebar",
+  "inline",
+  "popover",
+];
+
+const ANNOTATION_MODE_LABELS: Record<AnnotationDisplayMode, string> = {
+  sidebar: "Side rail",
+  inline: "Inline",
+  popover: "Popover",
+};
+
+function PencilSvg({ className = "size-3.5" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+      <path d="m15 5 4 4" />
+    </svg>
+  );
+}
+
+interface ActiveFormatState {
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strike: boolean;
+  code: boolean;
+  highlight: boolean;
+}
+
+const EMPTY_FORMATS: ActiveFormatState = {
+  bold: false,
+  italic: false,
+  underline: false,
+  strike: false,
+  code: false,
+  highlight: false,
+};
+
+function readActiveFormats(): ActiveFormatState {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return EMPTY_FORMATS;
+  const anchor = sel.anchorNode;
+  const el =
+    anchor?.nodeType === Node.ELEMENT_NODE
+      ? (anchor as Element)
+      : anchor?.parentElement ?? null;
+  if (!el?.closest("[contenteditable='true']")) return EMPTY_FORMATS;
+
+  const safeState = (cmd: string) => {
+    try {
+      return document.queryCommandState(cmd);
+    } catch {
+      return false;
+    }
+  };
+  return {
+    bold: safeState("bold"),
+    italic: safeState("italic"),
+    underline: safeState("underline"),
+    strike: safeState("strikeThrough"),
+    code: Boolean(el.closest("code")),
+    highlight: Boolean(el.closest("mark")),
+  };
+}
+
+function applyWysiwygFormat(
+  kind: "bold" | "italic" | "underline" | "strike" | "code" | "highlight" | "clear",
+) {
+  if (kind === "bold") {
+    document.execCommand("bold");
+    return;
+  }
+  if (kind === "italic") {
+    document.execCommand("italic");
+    return;
+  }
+  if (kind === "underline") {
+    document.execCommand("underline");
+    return;
+  }
+  if (kind === "strike") {
+    document.execCommand("strikeThrough");
+    return;
+  }
+  if (kind === "clear") {
+    document.execCommand("removeFormat");
+    return;
+  }
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+  const tag = kind === "code" ? "code" : "mark";
+  const range = sel.getRangeAt(0);
+  const existing = (
+    range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+      ? (range.commonAncestorContainer as Element)
+      : range.commonAncestorContainer.parentElement
+  )?.closest(tag);
+  if (existing && existing.parentNode) {
+    const parent = existing.parentNode;
+    while (existing.firstChild) {
+      parent.insertBefore(existing.firstChild, existing);
+    }
+    parent.removeChild(existing);
+    return;
+  }
+  const wrapper = document.createElement(tag);
+  try {
+    range.surroundContents(wrapper);
+  } catch {
+    const frag = range.extractContents();
+    wrapper.appendChild(frag);
+    range.insertNode(wrapper);
+  }
+}
+
+interface ScratchpadViewProps {
+  threadId: string;
+}
+
+export function ScratchpadView({ threadId }: ScratchpadViewProps) {
+  const {
+    transport,
+    onInsertToChat,
+    onSendToAgent,
+    onCopyText,
+    onToastSuccess,
+    onToastError,
+    onAgentAutoOpen,
+  } = useScratchpadAdapter();
+
+  const [themeId, setThemeId] = useState<ScratchpadThemeId>(DEFAULT_PREFS.theme);
+  const [fontPrefs, setFontPrefs] = useState<ScratchpadFontPrefs>(
+    DEFAULT_FONT_PREFS,
+  );
+  const [settingsView, setSettingsView] = useState<"main" | "fonts">("main");
+  const savedScrollTopRef = useRef<number | null>(null);
+  const [annotationMode, setAnnotationMode] = useState<AnnotationDisplayMode>(
+    DEFAULT_PREFS.annotationMode,
+  );
+  const [autoNotify, setAutoNotify] = useState<boolean>(DEFAULT_PREFS.autoNotify);
+  const [railWidth, setRailWidth] = useState<number>(DEFAULT_PREFS.railWidth);
+  const [editMode, setEditMode] = useState(false);
+  const [activeFormats, setActiveFormats] =
+    useState<ActiveFormatState>(EMPTY_FORMATS);
+  const [presentMode, setPresentMode] = useState(false);
+  const [recentlyUpdatedIds, setRecentlyUpdatedIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const prevBlocksJsonRef = useRef<Map<string, string>>(new Map());
+  const [sourceEditorOpen, setSourceEditorOpen] = useState(false);
+  const [sourceDraft, setSourceDraft] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [revisions, setRevisions] = useState<
+    Array<{
+      revision: number;
+      title: string;
+      blockCount: number;
+      updatedAt: string;
+    }>
+  >([]);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsRef = useRef<HTMLDivElement>(null);
+
+  const [doc, setDoc] = useState<ScratchpadDocument | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [showResolved, setShowResolved] = useState(false);
+  const [composeReq, setComposeReq] = useState<FloatingComposeRequest | null>(
+    null,
+  );
+  const [sending, setSending] = useState(false);
+  const [noteJumpIndex, setNoteJumpIndex] = useState(0);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const railSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Load per-machine preferences directly from prefs.json via adapter
+  useEffect(() => {
+    let cancelled = false;
+    transport
+      .getPrefs()
+      .then((prefs) => {
+        if (cancelled) return;
+        setThemeId(prefs.theme);
+        setAnnotationMode(prefs.annotationMode);
+        setAutoNotify(prefs.autoNotify);
+        setRailWidth(prefs.railWidth);
+        setFontPrefs({
+          heading: HEADING_FONTS.some((f) => f.id === prefs.fonts.heading)
+            ? (prefs.fonts.heading as ScratchpadFontPrefs["heading"])
+            : DEFAULT_FONT_PREFS.heading,
+          body: BODY_FONTS.some((f) => f.id === prefs.fonts.body)
+            ? (prefs.fonts.body as ScratchpadFontPrefs["body"])
+            : DEFAULT_FONT_PREFS.body,
+          mono: MONO_FONTS.some((f) => f.id === prefs.fonts.mono)
+            ? (prefs.fonts.mono as ScratchpadFontPrefs["mono"])
+            : DEFAULT_FONT_PREFS.mono,
+          scale: prefs.fonts.scale,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [transport]);
+
+  function persistPrefs(patch: ScratchpadPrefsPatch) {
+    void transport.updatePrefs(patch).catch(() => undefined);
+  }
+
+  useEffect(() => {
+    ensurePrefsFontsLoaded(fontPrefs);
+  }, [fontPrefs]);
+
+  useEffect(() => {
+    if (settingsOpen && settingsView === "fonts") {
+      ensureAllFontsLoaded();
+    }
+  }, [settingsOpen, settingsView]);
+
+  // Preserve scroll position across Edit mode toggles
+  useLayoutEffect(() => {
+    if (savedScrollTopRef.current !== null && scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = savedScrollTopRef.current;
+      savedScrollTopRef.current = null;
+    }
+  }, [editMode]);
+
+  // Track active WYSIWYG formatting state at the current caret/selection
+  useEffect(() => {
+    if (!editMode) {
+      setActiveFormats(EMPTY_FORMATS);
+      return;
+    }
+    const sync = () => setActiveFormats(readActiveFormats());
+    document.addEventListener("selectionchange", sync);
+    window.addEventListener("keyup", sync);
+    window.addEventListener("mouseup", sync);
+    return () => {
+      document.removeEventListener("selectionchange", sync);
+      window.removeEventListener("keyup", sync);
+      window.removeEventListener("mouseup", sync);
+    };
+  }, [editMode]);
+
+  function toggleEditMode() {
+    if (scrollContainerRef.current) {
+      savedScrollTopRef.current = scrollContainerRef.current.scrollTop;
+    }
+    setEditMode((v) => !v);
+  }
+
+  function updateFontPrefs(next: ScratchpadFontPrefs) {
+    setFontPrefs(next);
+    persistPrefs({ fonts: next });
+  }
+
+  useEffect(() => {
+    if (!settingsOpen) {
+      setSettingsView("main");
+      return;
+    }
+    function onPointerDown(e: MouseEvent) {
+      if (
+        settingsRef.current &&
+        !settingsRef.current.contains(e.target as Node)
+      ) {
+        setSettingsOpen(false);
+      }
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setSettingsOpen(false);
+    }
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [settingsOpen]);
+
+  function selectTheme(next: ScratchpadThemeId) {
+    setThemeId(next);
+    persistPrefs({ theme: next });
+  }
+
+  function selectAnnotationMode(next: AnnotationDisplayMode) {
+    setAnnotationMode(next);
+    persistPrefs({ annotationMode: next });
+    if (next === "sidebar") setSidebarOpen(true);
+  }
+
+  function toggleAutoNotify() {
+    setAutoNotify((cur) => {
+      const next = !cur;
+      persistPrefs({ autoNotify: next });
+      return next;
+    });
+  }
+
+  async function maybeAutoNotifyEdit(nextDoc: ScratchpadDocument) {
+    if (!autoNotify || !onSendToAgent) return;
+    const latest = nextDoc.pendingEdits?.[nextDoc.pendingEdits.length - 1];
+    if (!latest) return;
+    try {
+      const text = formatSingleEditForChat(nextDoc.title, latest);
+      await onSendToAgent(text);
+      const cleared = await transport.clearPendingEdits(threadId);
+      if (cleared) setDoc(cleared);
+      onToastSuccess("Notified agent of edit");
+    } catch (error) {
+      onToastError("Edit saved, but could not notify agent", error);
+    }
+  }
+
+  const load = useCallback(async (fromAgentSignal = false) => {
+    try {
+      const next = await transport.get(threadId);
+      if (fromAgentSignal && next) {
+        const prevMap = prevBlocksJsonRef.current;
+        const changed = new Set<string>();
+        for (const b of next.blocks) {
+          const serialized = JSON.stringify(b);
+          if (prevMap.get(b.id) !== serialized) {
+            changed.add(b.id);
+          }
+        }
+        if (changed.size > 0) {
+          setRecentlyUpdatedIds(changed);
+          setTimeout(() => {
+            setRecentlyUpdatedIds(new Set());
+          }, 2200);
+        }
+      }
+      if (next) {
+        prevBlocksJsonRef.current = new Map(
+          next.blocks.map((b) => [b.id, JSON.stringify(b)]),
+        );
+      } else {
+        prevBlocksJsonRef.current = new Map();
+      }
+      setDoc(next);
+    } catch (error) {
+      onToastError("Could not load scratchpad", error);
+    } finally {
+      setLoading(false);
+    }
+  }, [transport, threadId, onToastError]);
+
+  useEffect(() => {
+    setLoading(true);
+    setComposeReq(null);
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    return transport.subscribe(threadId, (signal) => {
+      if (signal.threadId !== threadId) return;
+      void load(signal.source === "agent");
+      if (signal.source === "agent" && signal.autoOpen) {
+        onAgentAutoOpen?.();
+      }
+    });
+  }, [transport, threadId, load, onAgentAutoOpen]);
+
+  async function handleToggleChecklist(
+    blockId: string,
+    itemId: string,
+    status: ChecklistStatus,
+  ) {
+    try {
+      const next = await transport.toggleChecklistItem(
+        threadId,
+        blockId,
+        itemId,
+        status,
+      );
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not update item", error);
+    }
+  }
+
+  async function handleEditChecklist(
+    blockId: string,
+    action: ChecklistEditAction,
+  ) {
+    try {
+      const next = await transport.editChecklist(threadId, blockId, action);
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not edit checklist", error);
+    }
+  }
+
+  async function handleUpdateMarkdown(blockId: string, content: string) {
+    try {
+      const next = await transport.updateMarkdown(threadId, blockId, content);
+      setDoc(next);
+      onToastSuccess("Saved markdown");
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not save markdown", error);
+    }
+  }
+
+  async function handleUpdateTableCell(
+    blockId: string,
+    rowIndex: number,
+    colKey: string,
+    value: string | number | boolean | null,
+  ) {
+    try {
+      const next = await transport.updateTableCell(
+        threadId,
+        blockId,
+        rowIndex,
+        colKey,
+        value,
+      );
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not update cell", error);
+    }
+  }
+
+  async function handleEditTableRows(
+    blockId: string,
+    action: TableRowsAction,
+  ) {
+    try {
+      const next = await transport.editTableRows(threadId, blockId, action);
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not update table rows", error);
+    }
+  }
+
+  async function openHistory() {
+    try {
+      const list = await transport.listRevisions(threadId);
+      setRevisions(list);
+      setHistoryOpen(true);
+    } catch (error) {
+      onToastError("Could not load history", error);
+    }
+  }
+
+  async function handleRestoreRevision(revision: number) {
+    try {
+      const next = await transport.restoreRevision(threadId, revision);
+      setDoc(next);
+      setHistoryOpen(false);
+      onToastSuccess(`Restored revision #${revision}`);
+    } catch (error) {
+      onToastError("Could not restore revision", error);
+    }
+  }
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || e.shiftKey) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (!doc || doc.revision <= 1) return;
+      e.preventDefault();
+      void transport
+        .listRevisions(threadId)
+        .then((list) => {
+          const prev = list.find((r) => r.revision < doc.revision);
+          if (prev) return handleRestoreRevision(prev.revision);
+        })
+        .catch(() => undefined);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc?.revision, threadId, transport]);
+
+  async function handleUpdateLayout(
+    layout: string,
+    meta?: { summary?: string; before?: string; after?: string },
+  ) {
+    try {
+      const next = await transport.updateLayout(threadId, layout, meta);
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not save layout edit", error);
+    }
+  }
+
+  async function handleUpdateDecision(
+    blockId: string,
+    patch: {
+      weights?: Record<string, number>;
+      selectedOptionId?: string | null;
+    },
+  ) {
+    try {
+      const next = await transport.updateDecision(threadId, blockId, patch);
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not update decision", error);
+    }
+  }
+
+  async function handleUpdateInputs(
+    blockId: string,
+    values: Record<string, InputValue>,
+  ) {
+    try {
+      const next = await transport.updateInputs(threadId, blockId, values);
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not update inputs", error);
+    }
+  }
+
+  async function handleMoveBoardCard(
+    blockId: string,
+    cardId: string,
+    targetColumnId: string,
+    targetIndex?: number,
+  ) {
+    try {
+      const next = await transport.moveBoardCard(
+        threadId,
+        blockId,
+        cardId,
+        targetColumnId,
+        targetIndex,
+      );
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not move board card", error);
+    }
+  }
+
+  async function handleUpdateAcceptance(
+    blockId: string,
+    itemId: string,
+    status: AcceptanceStatus,
+  ) {
+    try {
+      const next = await transport.updateAcceptanceStatus(
+        threadId,
+        blockId,
+        itemId,
+        status,
+      );
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not update criterion", error);
+    }
+  }
+
+  async function handleSelectVariant(
+    blockId: string,
+    selectedId: string | null,
+  ) {
+    try {
+      const next = await transport.selectVariant(threadId, blockId, selectedId);
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not select variant", error);
+    }
+  }
+
+  async function handleUpdateHtmlState(
+    blockId: string,
+    state: Record<string, unknown>,
+  ) {
+    try {
+      const next = await transport.updateHtmlState(threadId, blockId, state);
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not save widget state", error);
+    }
+  }
+
+  async function handleAddAnnotation(
+    blockId: string,
+    body: string,
+    anchor?: AnnotationAnchor,
+    images?: string[],
+  ) {
+    try {
+      const next = await transport.addAnnotation(
+        threadId,
+        blockId,
+        body,
+        anchor,
+        images,
+      );
+      setDoc(next);
+      if (annotationMode === "sidebar") {
+        setSidebarOpen(true);
+      }
+    } catch (error) {
+      onToastError("Could not save note", error);
+    }
+  }
+
+  async function handleResolveAnnotation(
+    annotationId: string,
+    resolved: boolean,
+  ) {
+    try {
+      const next = await transport.resolveAnnotation(
+        threadId,
+        annotationId,
+        resolved,
+      );
+      setDoc(next);
+    } catch (error) {
+      onToastError("Could not update note", error);
+    }
+  }
+
+  async function handleDeleteAnnotation(annotationId: string) {
+    try {
+      const next = await transport.deleteAnnotation(threadId, annotationId);
+      setDoc(next);
+    } catch (error) {
+      onToastError("Could not delete note", error);
+    }
+  }
+
+  async function handleReplyAnnotation(
+    annotationId: string,
+    body: string,
+    images?: string[],
+  ) {
+    try {
+      const next = await transport.replyAnnotation(
+        threadId,
+        annotationId,
+        body,
+        images,
+      );
+      setDoc(next);
+    } catch (error) {
+      onToastError("Could not post reply", error);
+    }
+  }
+
+  async function handleClear() {
+    try {
+      await transport.clear(threadId);
+      setDoc(null);
+      onToastSuccess("Cleared scratchpad");
+    } catch (error) {
+      onToastError("Could not clear scratchpad", error);
+    }
+  }
+
+  function handleInsertToComposer(text?: string) {
+    if (!doc) return;
+    const payload = text ?? formatAnnotationsForChat(doc, true);
+    if (onInsertToChat) {
+      onInsertToChat(payload);
+      onToastSuccess("Inserted into composer");
+    } else {
+      void onCopyText(payload).then((ok) => {
+        if (ok) onToastSuccess("Copied updates to clipboard");
+      });
+    }
+  }
+
+  async function handleSendToAgent() {
+    if (!doc) return;
+    setSending(true);
+    try {
+      const payload = formatAnnotationsForChat(doc, true);
+      if (onSendToAgent) {
+        await onSendToAgent(payload);
+        if ((doc.pendingEdits ?? []).length > 0) {
+          const cleared = await transport.clearPendingEdits(threadId);
+          if (cleared) setDoc(cleared);
+        }
+        onToastSuccess("Sent to agent");
+      } else {
+        const ok = await onCopyText(payload);
+        if (ok) onToastSuccess("Copied updates to clipboard");
+      }
+    } catch (error) {
+      onToastError("Could not send notes", error);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  function handleJumpToBlock(blockId: string) {
+    const root = scrollContainerRef.current;
+    if (!root) return;
+    if (blockId === "__canvas__") {
+      root.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    const el = root.querySelector(`[data-scratchpad-block="${CSS.escape(blockId)}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.add("ring-2", "ring-primary");
+      setTimeout(() => {
+        el.classList.remove("ring-2", "ring-primary");
+      }, 1200);
+    }
+  }
+
+  const activeTheme = SCRATCHPAD_THEMES[themeId];
+  const rootStyle = {
+    ...themeStyleVars(themeId),
+    ...fontStyleVars(fontPrefs),
+  };
+
+  if (loading && !doc) {
+    return (
+      <div
+        data-scratchpad-root={themeId}
+        style={rootStyle}
+        className="flex h-full items-center justify-center bg-background p-6 text-xs text-muted-foreground"
+      >
+        Loading scratchpad…
+      </div>
+    );
+  }
+
+  if (!doc || (doc.blocks.length === 0 && !doc.layout)) {
+    return (
+      <div
+        data-scratchpad-root={themeId}
+        style={rootStyle}
+        className="flex h-full flex-col items-center justify-center gap-2 bg-background p-6 text-center text-foreground"
+      >
+        <Icon
+          name="NotebookPen"
+          className="size-7 text-muted-foreground/60"
+        />
+        <div className="text-sm font-medium text-foreground">
+          Scratchpad is empty
+        </div>
+        <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
+          Ask the agent to draw a plan, checklist, table, chart, diagram, diff,
+          or interactive HTML canvas here. Any notes or toggles you make stay
+          synced with the agent.
+        </p>
+      </div>
+    );
+  }
+
+  const unresolvedCount = doc.annotations.filter((a) => !a.resolved).length;
+  const resolvedCount = doc.annotations.length - unresolvedCount;
+  const pendingEditCount = (doc.pendingEdits ?? []).length;
+  const totalPendingCount = unresolvedCount + pendingEditCount;
+  const blockIds = new Set(doc.blocks.map((b) => b.id));
+  const canvasAnnotations = doc.annotations.filter(
+    (a) => a.blockId === "__canvas__",
+  );
+  const orphanedAnnotations = doc.annotations.filter(
+    (a) => a.blockId !== "__canvas__" && !blockIds.has(a.blockId),
+  );
+  const hasVisibleOrphans = orphanedAnnotations.some(
+    (a) => showResolved || !a.resolved,
+  );
+
+  const isFullBleedHtml =
+    !doc.layout &&
+    doc.blocks.length === 1 &&
+    doc.blocks[0].type === "html" &&
+    Boolean(doc.blocks[0].fullBleed);
+
+  const blocksById = new Map(doc.blocks.map((b) => [b.id, b]));
+  const referencedInLayout = doc.layout
+    ? extractReferencedBlockIds(doc.layout)
+    : null;
+  const unplacedBlocks = referencedInLayout
+    ? doc.blocks.filter((b) => !referencedInLayout.has(b.id))
+    : [];
+
+  function openComposer(
+    blockId: string,
+    anchor: AnnotationAnchor,
+    point?: { x: number; y: number },
+  ) {
+    const scopeLabel = blockLabel(blocksById.get(blockId), blockId);
+    setComposeReq({ blockId, scopeLabel, anchor, point });
+  }
+
+  function renderMountedBlock(
+    block: ScratchpadBlock,
+    variant: "card" | "compact",
+  ) {
+    const blockNotes = doc!.annotations.filter((a) => a.blockId === block.id);
+    const flushBody =
+      block.type === "code" || block.type === "diff" || block.type === "html";
+    const hasInternalNoteButton =
+      variant === "compact" &&
+      (block.type === "code" ||
+        block.type === "diff" ||
+        block.type === "diagram" ||
+        block.type === "chart" ||
+        block.type === "compare");
+
+    return (
+      <BlockShell
+        key={block.id}
+        threadId={threadId}
+        block={block}
+        annotations={blockNotes}
+        showResolved={showResolved}
+        annotationMode={annotationMode}
+        flushBody={flushBody}
+        variant={variant}
+        hasInternalNoteButton={hasInternalNoteButton}
+        justUpdated={recentlyUpdatedIds.has(block.id)}
+        onStartAnnotate={(anchor, point) =>
+          openComposer(block.id, anchor ?? { kind: "block" }, point)
+        }
+        onOpenSidebar={() => setSidebarOpen(true)}
+        onResolveAnnotation={(id, resolved) =>
+          void handleResolveAnnotation(id, resolved)
+        }
+        onDeleteAnnotation={(id) => void handleDeleteAnnotation(id)}
+        onReplyAnnotation={(id, body, images) =>
+          handleReplyAnnotation(id, body, images)
+        }
+      >
+        {renderBlockBody(block, {
+          threadId,
+          editMode,
+          themeMode: activeTheme.mode,
+          themeVars: activeTheme.vars,
+          annotations: blockNotes,
+          onToggleChecklist: (itemId, status) =>
+            void handleToggleChecklist(block.id, itemId, status),
+          onEditChecklist: (action) => void handleEditChecklist(block.id, action),
+          onSaveMarkdown: (content) => void handleUpdateMarkdown(block.id, content),
+          onEditTableCell: (rowIndex, colKey, value) =>
+            void handleUpdateTableCell(block.id, rowIndex, colKey, value),
+          onEditTableRows: (action) => void handleEditTableRows(block.id, action),
+          onUpdateDecision: (patch) => void handleUpdateDecision(block.id, patch),
+          onUpdateInputs: (values) => void handleUpdateInputs(block.id, values),
+          onMoveBoardCard: (cardId, targetColumnId, targetIndex) =>
+            void handleMoveBoardCard(
+              block.id,
+              cardId,
+              targetColumnId,
+              targetIndex,
+            ),
+          onUpdateAcceptance: (itemId, status) =>
+            void handleUpdateAcceptance(block.id, itemId, status),
+          onSelectVariant: (selectedId) =>
+            void handleSelectVariant(block.id, selectedId),
+          onUpdateHtmlState: (state) => void handleUpdateHtmlState(block.id, state),
+          onProposeToChat: (text) => handleInsertToComposer(text),
+          onAnnotate: (anchor) => openComposer(block.id, anchor),
+          onAnnotateBlock: hasInternalNoteButton
+            ? () => openComposer(block.id, { kind: "block" })
+            : undefined,
+        })}
+      </BlockShell>
+    );
+  }
+
+  const showSidebar =
+    !presentMode &&
+    annotationMode === "sidebar" &&
+    sidebarOpen &&
+    !isFullBleedHtml;
+
+  return (
+    <div
+      data-scratchpad-root={themeId}
+      data-scratchpad-present={presentMode ? "true" : "false"}
+      style={rootStyle}
+      className="relative flex h-full flex-col overflow-hidden bg-background text-foreground"
+    >
+      {/* Floating exit button in Presentation mode */}
+      {presentMode && (
+        <div className="absolute right-4 top-3 z-30">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="h-7 gap-1.5 px-2.5 text-xs shadow-md"
+            onClick={() => setPresentMode(false)}
+          >
+            <Icon name="X" className="size-3" />
+            Exit reading mode
+          </Button>
+        </div>
+      )}
+
+      {/* Header bar */}
+      {!presentMode && (
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/80 px-4 py-2.5">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <h2 className="scratchpad-doc-title truncate text-base font-semibold text-foreground">
+              {doc.title}
+            </h2>
+            {pendingEditCount > 0 && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                <PencilSvg className="size-2.5" />
+                {pendingEditCount} {pendingEditCount === 1 ? "edit" : "edits"}
+              </span>
+            )}
+            {unresolvedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (annotationMode === "sidebar") {
+                    setSidebarOpen((v) => !v);
+                    return;
+                  }
+                  const openNotes = doc.annotations.filter((a) => !a.resolved);
+                  if (openNotes.length === 0) return;
+                  const target = openNotes[noteJumpIndex % openNotes.length];
+                  setNoteJumpIndex((i) => (i + 1) % openNotes.length);
+                  handleJumpToBlock(target.blockId);
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary transition hover:bg-primary/25"
+                title={
+                  annotationMode === "sidebar"
+                    ? "Toggle notes side rail"
+                    : "Jump to next unresolved note"
+                }
+              >
+                <Icon name="MessageSquare" className="size-3" />
+                {unresolvedCount} {unresolvedCount === 1 ? "note" : "notes"}
+              </button>
+            )}
+          </div>
+          {doc.subtitle && (
+            <p className="truncate text-xs text-muted-foreground">
+              {doc.subtitle}
+            </p>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          {/* Add document-level note */}
+          {!isFullBleedHtml && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-7 text-muted-foreground hover:text-foreground"
+              aria-label="Add document note"
+              onClick={(e) =>
+                openComposer(
+                  "__canvas__",
+                  { kind: "block" },
+                  { x: e.clientX, y: e.clientY },
+                )
+              }
+            >
+              <Icon name="MessageSquarePlus" className="size-3.5" />
+            </Button>
+          )}
+
+          {/* Edit in place toggle */}
+          {!isFullBleedHtml && (
+            <Button
+              type="button"
+              variant={editMode ? "secondary" : "ghost"}
+              size="icon"
+              className={`size-7 ${
+                editMode
+                  ? "text-primary"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+              aria-label={editMode ? "Exit edit mode" : "Edit in place"}
+              onClick={toggleEditMode}
+            >
+              <PencilSvg className="size-3.5" />
+            </Button>
+          )}
+
+          {/* Expand / collapse side rail (shown only in side rail mode) */}
+          {annotationMode === "sidebar" && !isFullBleedHtml && (
+            <Button
+              type="button"
+              variant={sidebarOpen ? "secondary" : "ghost"}
+              size="icon"
+              className="size-7 text-muted-foreground hover:text-foreground"
+              aria-label={sidebarOpen ? "Collapse notes rail" : "Expand notes rail"}
+              onClick={() => setSidebarOpen((v) => !v)}
+            >
+              <Icon name="Columns2" className="size-3.5" />
+            </Button>
+          )}
+
+          {/* Settings popover menu (Theme, Show annotations, Clear) */}
+          <div ref={settingsRef} className="relative">
+            <Button
+              type="button"
+              variant={settingsOpen ? "secondary" : "ghost"}
+              size="icon"
+              className="size-7 text-muted-foreground hover:text-foreground"
+              aria-label="Scratchpad settings"
+              onClick={() => setSettingsOpen((v) => !v)}
+            >
+              <Icon
+                name="Settings"
+                fallback="SlidersHorizontal"
+                className="size-3.5"
+              />
+            </Button>
+
+            {settingsOpen && (
+              <div className="absolute right-0 top-8 z-50 w-56 rounded-lg border border-border bg-card p-1.5 text-xs text-card-foreground shadow-lg">
+                {settingsView === "fonts" ? (
+                  <div className="max-h-[70vh] overflow-y-auto">
+                    <button
+                      type="button"
+                      onClick={() => setSettingsView("main")}
+                      className="mb-1 flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left font-medium text-foreground hover:bg-muted"
+                    >
+                      <span aria-hidden="true" className="text-sm leading-none text-muted-foreground">
+                        ‹
+                      </span>
+                      <span>Fonts</span>
+                    </button>
+
+                    {/* Proportional font size scale */}
+                    <div className="mb-1.5 flex items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/30 px-2 py-1">
+                      <span className="text-[11px] text-muted-foreground">
+                        Size
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label="Decrease font size"
+                          disabled={fontPrefs.scale <= 0.85}
+                          onClick={() =>
+                            updateFontPrefs({
+                              ...fontPrefs,
+                              scale: Math.max(
+                                0.85,
+                                Number((fontPrefs.scale - 0.05).toFixed(2)),
+                              ),
+                            })
+                          }
+                          className="flex size-5 items-center justify-center rounded border border-border bg-background text-xs text-foreground hover:bg-muted disabled:opacity-40"
+                        >
+                          −
+                        </button>
+                        <button
+                          type="button"
+                          title="Reset to 100%"
+                          onClick={() =>
+                            updateFontPrefs({ ...fontPrefs, scale: 1 })
+                          }
+                          className="w-10 text-center font-mono text-[11px] tabular-nums text-foreground hover:text-primary"
+                        >
+                          {Math.round(fontPrefs.scale * 100)}%
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Increase font size"
+                          disabled={fontPrefs.scale >= 1.4}
+                          onClick={() =>
+                            updateFontPrefs({
+                              ...fontPrefs,
+                              scale: Math.min(
+                                1.4,
+                                Number((fontPrefs.scale + 0.05).toFixed(2)),
+                              ),
+                            })
+                          }
+                          className="flex size-5 items-center justify-center rounded border border-border bg-background text-xs text-foreground hover:bg-muted disabled:opacity-40"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Pairings
+                    </div>
+                    {FONT_PAIRINGS.map((pairing) => {
+                      const active =
+                        fontPrefs.heading === pairing.prefs.heading &&
+                        fontPrefs.body === pairing.prefs.body &&
+                        fontPrefs.mono === pairing.prefs.mono;
+                      return (
+                        <button
+                          key={pairing.id}
+                          type="button"
+                          onClick={() =>
+                            updateFontPrefs({
+                              ...pairing.prefs,
+                              scale: fontPrefs.scale,
+                            })
+                          }
+                          className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted ${
+                            active
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate">{pairing.label}</div>
+                            <div className="truncate text-[10px] text-muted-foreground">
+                              {pairing.subtitle}
+                            </div>
+                          </div>
+                          {active && (
+                            <Icon name="Check" className="size-3.5 shrink-0 text-primary" />
+                          )}
+                        </button>
+                      );
+                    })}
+
+                    <div className="my-1 border-t border-border/60" />
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Headings
+                    </div>
+                    {HEADING_FONTS.map((f) => {
+                      const active = fontPrefs.heading === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() =>
+                            updateFontPrefs({ ...fontPrefs, heading: f.id })
+                          }
+                          style={
+                            f.id === "match" ? undefined : { fontFamily: f.family }
+                          }
+                          className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left transition-colors hover:bg-muted ${
+                            active
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          <span className="truncate">{f.label}</span>
+                          {active && (
+                            <Icon name="Check" className="size-3.5 shrink-0 text-primary" />
+                          )}
+                        </button>
+                      );
+                    })}
+
+                    <div className="my-1 border-t border-border/60" />
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Body
+                    </div>
+                    {BODY_FONTS.map((f) => {
+                      const active = fontPrefs.body === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() =>
+                            updateFontPrefs({ ...fontPrefs, body: f.id })
+                          }
+                          style={{ fontFamily: f.family }}
+                          className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left transition-colors hover:bg-muted ${
+                            active
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          <span className="truncate">{f.label}</span>
+                          {active && (
+                            <Icon name="Check" className="size-3.5 shrink-0 text-primary" />
+                          )}
+                        </button>
+                      );
+                    })}
+
+                    <div className="my-1 border-t border-border/60" />
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Code
+                    </div>
+                    {MONO_FONTS.map((f) => {
+                      const active = fontPrefs.mono === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() =>
+                            updateFontPrefs({ ...fontPrefs, mono: f.id })
+                          }
+                          style={{ fontFamily: f.family }}
+                          className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left transition-colors hover:bg-muted ${
+                            active
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          <span className="truncate">{f.label}</span>
+                          {active && (
+                            <Icon name="Check" className="size-3.5 shrink-0 text-primary" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <>
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Theme
+                    </div>
+                    {SCRATCHPAD_THEME_ORDER.map((id) => {
+                      const t = SCRATCHPAD_THEMES[id];
+                      const active = themeId === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => selectTheme(id)}
+                          className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted ${
+                            active ? "font-medium text-foreground" : "text-muted-foreground"
+                          }`}
+                        >
+                          <span>{t.label}</span>
+                          {active && <Icon name="Check" className="size-3.5 text-primary" />}
+                        </button>
+                      );
+                    })}
+
+                    <div className="my-1 border-t border-border/60" />
+                    <button
+                      type="button"
+                      onClick={() => setSettingsView("fonts")}
+                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      <span>Fonts</span>
+                      <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                        <span className="max-w-24 truncate">
+                          {fontPrefsSummary(fontPrefs)}
+                        </span>
+                        <span aria-hidden="true" className="text-sm leading-none">
+                          ›
+                        </span>
+                      </span>
+                    </button>
+
+                    <div className="my-1 border-t border-border/60" />
+
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Show annotations
+                    </div>
+                    {ANNOTATION_MODE_ORDER.map((mode) => {
+                      const active = annotationMode === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => selectAnnotationMode(mode)}
+                          className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted ${
+                            active ? "font-medium text-foreground" : "text-muted-foreground"
+                          }`}
+                        >
+                          <span>{ANNOTATION_MODE_LABELS[mode]}</span>
+                          {active && <Icon name="Check" className="size-3.5 text-primary" />}
+                        </button>
+                      );
+                    })}
+
+                    {annotationMode !== "sidebar" && resolvedCount > 0 && (
+                      <>
+                        <div className="my-1 border-t border-border/60" />
+                        <button
+                          type="button"
+                          onClick={() => setShowResolved((v) => !v)}
+                          className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        >
+                          <span>Show resolved ({resolvedCount})</span>
+                          {showResolved && <Icon name="Check" className="size-3.5 text-primary" />}
+                        </button>
+                      </>
+                    )}
+
+                    <div className="my-1 border-t border-border/60" />
+
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      View
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        setEditMode(false);
+                        setPresentMode((v) => !v);
+                      }}
+                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      <span>Reading / present mode</span>
+                      {presentMode && <Icon name="Check" className="size-3.5 text-primary" />}
+                    </button>
+
+                    <div className="my-1 border-t border-border/60" />
+
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Editing
+                    </div>
+                    <button
+                      type="button"
+                      onClick={toggleAutoNotify}
+                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      <span>Auto-notify agent</span>
+                      {autoNotify && <Icon name="Check" className="size-3.5 text-primary" />}
+                    </button>
+                    {doc.layout && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          setSourceDraft(doc.layout ?? "");
+                          setSourceEditorOpen(true);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      >
+                        <Icon name="Code" className="size-3.5" />
+                        <span>Edit HTML source</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        void openHistory();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      <Icon name="RotateCcw" className="size-3.5" />
+                      <span>Version history</span>
+                    </button>
+
+                    <div className="my-1 border-t border-border/60" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        void handleClear();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-destructive transition-colors hover:bg-destructive/10"
+                    >
+                      <Icon name="Trash2" className="size-3.5" />
+                      <span>Clear scratchpad</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Always-visible Insert & Send actions */}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1 px-2 text-xs"
+            aria-label="Insert scratchpad notes & edits into composer"
+            onClick={() => handleInsertToComposer()}
+          >
+            <Icon name="CornerDownLeft" className="size-3" />
+            Insert
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 gap-1 px-2.5 text-xs"
+            disabled={sending}
+            aria-label="Send scratchpad notes & edits to agent now"
+            onClick={() => void handleSendToAgent()}
+          >
+            <Icon name="ArrowUp" className="size-3" />
+            Send{totalPendingCount > 0 ? ` (${totalPendingCount})` : ""}
+          </Button>
+        </div>
+      </header>
+      )}
+
+      {/* Edit mode formatting rail pinned outside the scroll container so toggling Edit never shifts scroll */}
+      {editMode && !presentMode && !isFullBleedHtml && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-primary/25 bg-card px-4 py-1.5 text-xs text-foreground">
+          <div className="flex items-center gap-0.5">
+            {(
+              [
+                { kind: "bold", label: "B", title: "Bold (⌘B)", cls: "font-bold" },
+                { kind: "italic", label: "I", title: "Italic (⌘I)", cls: "italic" },
+                { kind: "underline", label: "U", title: "Underline (⌘U)", cls: "underline" },
+                { kind: "strike", label: "S", title: "Strikethrough", cls: "line-through" },
+                { kind: "code", label: "</>", title: "Inline code", cls: "font-mono text-[10px]" },
+                { kind: "highlight", label: "Hi", title: "Highlight", cls: "border-b-2 border-amber-400/80" },
+              ] as const
+            ).map((btn) => {
+              const isActive = activeFormats[btn.kind];
+              return (
+                <button
+                  key={btn.kind}
+                  type="button"
+                  title={btn.title}
+                  aria-pressed={isActive}
+                  onMouseDown={(e) => {
+                    // Prevent losing focus/selection in the contentEditable element
+                    e.preventDefault();
+                    applyWysiwygFormat(btn.kind);
+                    setActiveFormats(readActiveFormats());
+                  }}
+                  className={`flex h-6 min-w-6 items-center justify-center rounded px-1.5 text-[11px] transition-colors ${btn.cls} ${
+                    isActive
+                      ? "bg-primary/15 text-primary ring-1 ring-primary/35"
+                      : "text-foreground hover:bg-muted"
+                  }`}
+                >
+                  {btn.label}
+                </button>
+              );
+            })}
+            <span className="mx-1.5 h-3.5 w-px bg-border" />
+            <span className="hidden text-[11px] text-muted-foreground sm:inline">
+              {autoNotify ? "Auto-notify on" : "Edits batch until Send"}
+            </span>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="h-6 px-2.5 text-[11px]"
+            onClick={toggleEditMode}
+          >
+            Done
+          </Button>
+        </div>
+      )}
+
+      {/* Main area + optional Plannotator-style Notes Sidebar */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {isFullBleedHtml && doc.blocks[0].type === "html" ? (
+          <div className="min-h-0 flex-1">
+            <HtmlBlock
+              block={doc.blocks[0]}
+              fullBleed
+              themeVars={activeTheme.vars}
+              onUpdateState={(state) =>
+                void handleUpdateHtmlState(doc.blocks[0].id, state)
+              }
+              onProposeToChat={(text) => handleInsertToComposer(text)}
+            />
+          </div>
+        ) : doc.layout ? (
+          <div
+            ref={scrollContainerRef}
+            className="scratchpad-scaled min-h-0 flex-1 overflow-y-auto"
+          >
+            <div
+              className={
+                presentMode
+                  ? "mx-auto max-w-3xl space-y-6 px-8 py-8"
+                  : "mx-auto max-w-4xl space-y-5 px-5 py-4"
+              }
+            >
+            {presentMode && (
+              <div className="border-b border-border/60 pb-4">
+                <h1 className="scratchpad-doc-title text-2xl font-semibold text-foreground">
+                  {doc.title}
+                </h1>
+                {doc.subtitle && (
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {doc.subtitle}
+                  </p>
+                )}
+              </div>
+            )}
+            <HtmlLayoutRenderer
+              layout={doc.layout}
+              scopeId={threadId}
+              editMode={editMode}
+              onUpdateLayout={(nextLayout, meta) =>
+                void handleUpdateLayout(nextLayout, meta)
+              }
+              renderBlock={(blockId, { framed }) => {
+                const block = blocksById.get(blockId);
+                if (!block) return null;
+                return renderMountedBlock(block, framed ? "card" : "compact");
+              }}
+              onAnnotateCanvas={(anchor, point) =>
+                openComposer("__canvas__", anchor, point)
+              }
+            />
+
+            {annotationMode === "inline" &&
+              canvasAnnotations.some((a) => showResolved || !a.resolved) && (
+                <section className="overflow-hidden rounded-lg border border-border bg-card">
+                  <div className="border-b border-border/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                    Canvas notes
+                  </div>
+                  <div className="p-2">
+                    <AnnotationThread
+                      threadId={threadId}
+                      scopeLabel="Canvas"
+                      annotations={canvasAnnotations}
+                      showResolved={showResolved}
+                      onResolve={(id, resolved) =>
+                        void handleResolveAnnotation(id, resolved)
+                      }
+                      onDelete={(id) => void handleDeleteAnnotation(id)}
+                      onReply={(id, body, images) =>
+                        handleReplyAnnotation(id, body, images)
+                      }
+                    />
+                  </div>
+                </section>
+              )}
+
+            {unplacedBlocks.length > 0 && (
+              <div className="space-y-3 border-t border-border/50 pt-3">
+                {unplacedBlocks.map((block) =>
+                  renderMountedBlock(block, "card"),
+                )}
+              </div>
+            )}
+
+            {annotationMode === "inline" && hasVisibleOrphans && (
+              <section className="overflow-hidden rounded-lg border border-dashed border-border bg-muted/20">
+                <div className="border-b border-border/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                  Notes from removed blocks
+                </div>
+                <div className="p-2">
+                  <AnnotationThread
+                    threadId={threadId}
+                    scopeLabel="Removed block"
+                    annotations={orphanedAnnotations}
+                    showResolved={showResolved}
+                    onResolve={(id, resolved) =>
+                      void handleResolveAnnotation(id, resolved)
+                    }
+                    onDelete={(id) => void handleDeleteAnnotation(id)}
+                  />
+                </div>
+              </section>
+            )}
+            </div>
+          </div>
+        ) : (
+          <div
+            ref={scrollContainerRef}
+            className="scratchpad-scaled min-h-0 flex-1 overflow-y-auto"
+          >
+            <div
+              className={
+                presentMode
+                  ? "mx-auto max-w-3xl space-y-5 px-8 py-8"
+                  : "mx-auto max-w-4xl space-y-4 px-5 py-4"
+              }
+            >
+            {doc.blocks.map((block) => renderMountedBlock(block, "card"))}
+
+            {annotationMode === "inline" && hasVisibleOrphans && (
+              <section className="overflow-hidden rounded-lg border border-dashed border-border bg-muted/20">
+                <div className="border-b border-border/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                  Notes from removed blocks
+                </div>
+                <div className="p-2">
+                  <AnnotationThread
+                    threadId={threadId}
+                    scopeLabel="Removed block"
+                    annotations={orphanedAnnotations}
+                    showResolved={showResolved}
+                    onResolve={(id, resolved) =>
+                      void handleResolveAnnotation(id, resolved)
+                    }
+                    onDelete={(id) => void handleDeleteAnnotation(id)}
+                  />
+                </div>
+              </section>
+            )}
+            </div>
+          </div>
+        )}
+
+        {showSidebar && (
+          <NotesSidebar
+            threadId={threadId}
+            blocks={doc.blocks}
+            annotations={doc.annotations}
+            width={railWidth}
+            onResize={(nextW) => {
+              const rounded = Math.round(nextW);
+              setRailWidth(rounded);
+              if (railSaveTimerRef.current) {
+                clearTimeout(railSaveTimerRef.current);
+              }
+              railSaveTimerRef.current = setTimeout(() => {
+                persistPrefs({ railWidth: rounded });
+              }, 200);
+            }}
+            onResolve={(id, resolved) =>
+              void handleResolveAnnotation(id, resolved)
+            }
+            onDelete={(id) => void handleDeleteAnnotation(id)}
+            onReply={(id, body, images) =>
+              handleReplyAnnotation(id, body, images)
+            }
+            onAddDocumentNote={(point) =>
+              openComposer("__canvas__", { kind: "block" }, point)
+            }
+            onJumpToBlock={handleJumpToBlock}
+            onClose={() => setSidebarOpen(false)}
+          />
+        )}
+      </div>
+
+      {/* Anchored floating note composer — never jumps to the bottom of the page */}
+      {composeReq && (
+        <FloatingNoteComposer
+          threadId={threadId}
+          request={composeReq}
+          onCancel={() => setComposeReq(null)}
+          onSubmit={(body, anchor, images) =>
+            handleAddAnnotation(composeReq.blockId, body, anchor, images)
+          }
+        />
+      )}
+
+      {/* Raw HTML layout source editor modal */}
+      {sourceEditorOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-xs"
+          onClick={() => setSourceEditorOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex h-[75vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-border px-3 py-2">
+              <span className="text-xs font-semibold text-foreground">
+                Edit HTML Layout Source
+              </span>
+              <button
+                type="button"
+                onClick={() => setSourceEditorOpen(false)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <Icon name="X" className="size-3.5" />
+              </button>
+            </div>
+            <textarea
+              value={sourceDraft}
+              onChange={(e) => setSourceDraft(e.target.value)}
+              className="min-h-0 flex-1 resize-none bg-background p-3 font-mono text-xs text-foreground focus:outline-none"
+            />
+            <div className="flex items-center justify-end gap-2 border-t border-border px-3 py-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2.5 text-xs"
+                onClick={() => setSourceEditorOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="h-7 px-3 text-xs"
+                onClick={async () => {
+                  await handleUpdateLayout(sourceDraft, {
+                    summary: "Edited HTML layout source",
+                  });
+                  setSourceEditorOpen(false);
+                  onToastSuccess("Saved HTML layout");
+                }}
+              >
+                Save layout
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Version history modal */}
+      {historyOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-xs"
+          onClick={() => setHistoryOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[70vh] w-full max-w-md flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
+              <span className="text-xs font-semibold text-foreground">
+                Version History (⌘Z to undo)
+              </span>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(false)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <Icon name="X" className="size-3.5" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 divide-y divide-border/50 overflow-y-auto">
+              {revisions.length === 0 ? (
+                <div className="p-6 text-center text-xs text-muted-foreground">
+                  No saved revisions yet.
+                </div>
+              ) : (
+                revisions.map((rev) => {
+                  const isCurrent = rev.revision === doc.revision;
+                  return (
+                    <div
+                      key={rev.revision}
+                      className="flex items-center justify-between gap-2 px-3.5 py-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 font-medium text-foreground">
+                          <span className="font-mono text-[11px] text-primary">
+                            rev {rev.revision}
+                          </span>
+                          <span className="truncate">{rev.title}</span>
+                          {isCurrent && (
+                            <span className="rounded bg-primary/15 px-1.5 py-0.2 text-[10px] text-primary">
+                              Current
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">
+                          {rev.blockCount} block(s) ·{" "}
+                          {new Date(rev.updatedAt).toLocaleTimeString()}
+                        </div>
+                      </div>
+                      {!isCurrent && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-6 px-2 text-[11px]"
+                          onClick={() => void handleRestoreRevision(rev.revision)}
+                        >
+                          Restore
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function renderBlockBody(
+  block: ScratchpadBlock,
+  handlers: {
+    threadId: string;
+    editMode: boolean;
+    themeMode: "light" | "dark" | "inherit";
+    themeVars: Record<string, string>;
+    annotations: ScratchpadDocument["annotations"];
+    onToggleChecklist: (itemId: string, status: ChecklistStatus) => void;
+    onEditChecklist: (
+      action:
+        | { kind: "add"; title: string; detail?: string; tag?: string }
+        | {
+            kind: "edit";
+            itemId: string;
+            title: string;
+            detail?: string;
+            tag?: string;
+          }
+        | { kind: "remove"; itemId: string }
+        | { kind: "reorder"; itemIds: string[] },
+    ) => void;
+    onSaveMarkdown: (content: string) => void;
+    onEditTableCell: (
+      rowIndex: number,
+      colKey: string,
+      value: string | number | boolean | null,
+    ) => void;
+    onEditTableRows: (
+      action: { kind: "add" } | { kind: "remove"; rowIndex: number },
+    ) => void;
+    onUpdateDecision: (patch: {
+      weights?: Record<string, number>;
+      selectedOptionId?: string | null;
+    }) => void;
+    onUpdateInputs: (values: Record<string, InputValue>) => void;
+    onMoveBoardCard: (
+      cardId: string,
+      targetColumnId: string,
+      targetIndex?: number,
+    ) => void;
+    onUpdateAcceptance: (itemId: string, status: AcceptanceStatus) => void;
+    onSelectVariant: (selectedId: string | null) => void;
+    onUpdateHtmlState: (state: Record<string, unknown>) => void;
+    onProposeToChat: (text: string) => void;
+    onAnnotate: (anchor: AnnotationAnchor) => void;
+    onAnnotateBlock?: () => void;
+  },
+) {
+  switch (block.type) {
+    case "markdown":
+      return (
+        <MarkdownBlock
+          block={block}
+          editMode={handlers.editMode}
+          onSaveContent={handlers.onSaveMarkdown}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "checklist":
+      return (
+        <ChecklistBlock
+          block={block}
+          editMode={handlers.editMode}
+          onToggleItem={handlers.onToggleChecklist}
+          onEditChecklist={handlers.onEditChecklist}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "metrics":
+      return (
+        <MetricsBlock block={block} onAnnotate={handlers.onAnnotate} />
+      );
+    case "table":
+      return (
+        <TableBlock
+          block={block}
+          editMode={handlers.editMode}
+          onEditCell={handlers.onEditTableCell}
+          onEditRows={handlers.onEditTableRows}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "decision":
+      return (
+        <DecisionBlock
+          block={block}
+          onUpdate={handlers.onUpdateDecision}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "code":
+      return (
+        <CodeBlock
+          threadId={handlers.threadId}
+          block={block}
+          themeMode={handlers.themeMode}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "diff":
+      return (
+        <DiffBlock block={block} onAnnotateBlock={handlers.onAnnotateBlock} />
+      );
+    case "chart":
+      return (
+        <ChartBlock block={block} onAnnotateBlock={handlers.onAnnotateBlock} />
+      );
+    case "diagram":
+      return (
+        <DiagramBlock
+          block={block}
+          onAnnotateBlock={handlers.onAnnotateBlock}
+        />
+      );
+    case "image":
+      return (
+        <ImageBlock
+          threadId={handlers.threadId}
+          block={block}
+          annotations={handlers.annotations}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "inputs":
+      return (
+        <InputsBlock
+          block={block}
+          onUpdateValues={handlers.onUpdateInputs}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "board":
+      return (
+        <BoardBlock
+          block={block}
+          onMoveCard={handlers.onMoveBoardCard}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "compare":
+      return (
+        <CompareBlock
+          threadId={handlers.threadId}
+          block={block}
+          onAnnotateBlock={handlers.onAnnotateBlock}
+        />
+      );
+    case "timeline":
+      return <TimelineBlock block={block} onAnnotate={handlers.onAnnotate} />;
+    case "acceptance":
+      return (
+        <AcceptanceBlock
+          block={block}
+          onUpdateStatus={handlers.onUpdateAcceptance}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "code_tour":
+      return (
+        <CodeTourBlock
+          threadId={handlers.threadId}
+          block={block}
+          themeMode={handlers.themeMode}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "variants":
+      return (
+        <VariantsBlock
+          block={block}
+          themeVars={handlers.themeVars}
+          onSelectVariant={handlers.onSelectVariant}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "html":
+      return (
+        <HtmlBlock
+          block={block}
+          themeVars={handlers.themeVars}
+          onUpdateState={handlers.onUpdateHtmlState}
+          onProposeToChat={handlers.onProposeToChat}
+        />
+      );
+  }
+}

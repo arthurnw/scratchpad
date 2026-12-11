@@ -1,0 +1,121 @@
+import { useState } from "react";
+import { useScratchpadAdapter } from "../adapter.tsx";
+import { Button, Icon } from "../primitives.tsx";
+import type { ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
+
+type DiagramBlockData = Extract<ScratchpadBlock, { type: "diagram" }>;
+
+export function DiagramBlock({
+  block,
+  onAnnotateBlock,
+}: {
+  block: DiagramBlockData;
+  onAnnotateBlock?: () => void;
+}) {
+  const { renderers } = useScratchpadAdapter();
+  const Markdown = renderers.Markdown;
+  const [zoom, setZoom] = useState(1);
+  const [selectedDetail, setSelectedDetail] = useState<string | null>(null);
+  const detailEntries = block.details ? Object.entries(block.details) : [];
+
+  const fenced = `\`\`\`mermaid\n${block.mermaid}\n\`\`\``;
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-end gap-1">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-6"
+          aria-label="Zoom out"
+          onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
+        >
+          <Icon name="Minus" className="size-3" />
+        </Button>
+        <span className="w-10 text-center font-mono text-[11px] tabular-nums text-muted-foreground">
+          {Math.round(zoom * 100)}%
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-6"
+          aria-label="Zoom in"
+          onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.15).toFixed(2))))}
+        >
+          <Icon name="Plus" className="size-3" />
+        </Button>
+        {zoom !== 1 && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-1.5 text-[11px]"
+            onClick={() => setZoom(1)}
+          >
+            Reset
+          </Button>
+        )}
+        {onAnnotateBlock && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+            onClick={onAnnotateBlock}
+          >
+            <Icon name="MessageSquarePlus" className="size-3" />
+            Note
+          </Button>
+        )}
+      </div>
+
+      <div
+        data-no-sidebar-swipe
+        data-no-secondary-panel-swipe
+        className="overflow-auto rounded-md border border-border/50 bg-background/50 p-3"
+      >
+        <div
+          style={{
+            transform: `scale(${zoom})`,
+            transformOrigin: "top left",
+          }}
+        >
+          <Markdown content={fenced} />
+        </div>
+      </div>
+
+      {block.caption && (
+        <p className="text-xs text-muted-foreground">{block.caption}</p>
+      )}
+
+      {detailEntries.length > 0 && (
+        <div className="space-y-1.5 border-t border-border/40 pt-2">
+          <div className="flex flex-wrap gap-1">
+            {detailEntries.map(([nodeId]) => (
+              <Button
+                key={nodeId}
+                type="button"
+                variant={selectedDetail === nodeId ? "secondary" : "outline"}
+                size="sm"
+                className="h-6 px-2 text-[11px]"
+                onClick={() =>
+                  setSelectedDetail((cur) => (cur === nodeId ? null : nodeId))
+                }
+              >
+                {nodeId}
+              </Button>
+            ))}
+          </div>
+          {selectedDetail && block.details?.[selectedDetail] && (
+            <div className="rounded-md bg-muted/40 px-2.5 py-1.5 text-xs text-foreground">
+              <span className="font-medium">{selectedDetail}: </span>
+              {block.details[selectedDetail]}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

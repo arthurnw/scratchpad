@@ -1,0 +1,13 @@
+{
+  "name": "scratchpad-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "npm test --workspace=@arthurnw/scratchpad-core",
+    "build": "npm run build --workspace=@arthurnw/scratchpad-cli",
+    "typecheck": "npm run typecheck --workspace=@arthurnw/scratchpad-core && npm run typecheck --workspace=@arthurnw/scratchpad-ui && npm run typecheck --workspace=@arthurnw/scratchpad-cli"
+  }
+}

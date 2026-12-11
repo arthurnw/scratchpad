@@ -1,0 +1,575 @@
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { serve } from "@hono/node-server";
+import Database from "better-sqlite3";
+import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
+import {
+  AcceptanceStatusSchema,
+  AnnotationAnchorSchema,
+  ChecklistStatusSchema,
+  InputValueSchema,
+  MIGRATIONS,
+  ScratchpadBlockSchema,
+  ScratchpadPrefsPatchSchema,
+  ScratchpadPrefsStore,
+  ScratchpadStore,
+  TableCellSchema,
+  type ScratchpadUpdateSignal,
+} from "@arthurnw/scratchpad-core";
+import { z } from "zod";
+
+export interface StandaloneContext {
+  db: Database.Database;
+  store: ScratchpadStore;
+  prefs: ScratchpadPrefsStore;
+  dataDir: string;
+  workspaceRoot: string;
+  publish: (signal: ScratchpadUpdateSignal) => void;
+  subscribe: (fn: (signal: ScratchpadUpdateSignal) => void) => () => void;
+}
+
+export function defaultDataDir(): string {
+  const xdg = process.env.XDG_DATA_HOME?.trim();
+  const base = xdg || path.join(os.homedir(), ".local", "share");
+  return path.join(base, "scratchpad");
+}
+
+export function createStandaloneContext(opts?: {
+  dataDir?: string;
+  workspaceRoot?: string;
+}): StandaloneContext {
+  const dataDir = opts?.dataDir ?? defaultDataDir();
+  const workspaceRoot = opts?.workspaceRoot ?? process.cwd();
+  fs.mkdirSync(dataDir, { recursive: true });
+
+  const db = new Database(path.join(dataDir, "scratchpad.db"));
+  db.pragma("journal_mode = WAL");
+  db.pragma("busy_timeout = 5000");
+  for (const sql of MIGRATIONS) {
+    db.exec(sql);
+  }
+
+  const store = new ScratchpadStore(db);
+  const prefs = new ScratchpadPrefsStore();
+  const listeners = new Set<(signal: ScratchpadUpdateSignal) => void>();
+
+  return {
+    db,
+    store,
+    prefs,
+    dataDir,
+    workspaceRoot,
+    publish(signal) {
+      for (const fn of listeners) {
+        try {
+          fn(signal);
+        } catch {
+          // ignore broken stream listeners
+        }
+      }
+    },
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  };
+}
+
+function safeWithin(target: string, root: string): boolean {
+  const normRoot = path.resolve(root);
+  const normTarget = path.resolve(target);
+  return normTarget === normRoot || normTarget.startsWith(normRoot + path.sep);
+}
+
+function resolveConfinedFile(rawPath: string, workspaceRoot: string): string {
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.includes("\0")) {
+    throw new Error("Invalid file path");
+  }
+  const abs = path.isAbsolute(trimmed)
+    ? path.resolve(trimmed)
+    : path.resolve(workspaceRoot, trimmed);
+  const real = fs.existsSync(abs) ? fs.realpathSync(abs) : abs;
+  const realWs = fs.existsSync(workspaceRoot)
+    ? fs.realpathSync(workspaceRoot)
+    : workspaceRoot;
+  const realTmp = fs.existsSync("/tmp") ? fs.realpathSync("/tmp") : "/tmp";
+  if (!safeWithin(real, realWs) && !safeWithin(real, realTmp)) {
+    throw new Error("Path is outside workspace and /tmp");
+  }
+  return real;
+}
+
+const IMAGE_MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".avif": "image/avif",
+};
+
+export function createHttpApp(ctx: StandaloneContext): Hono {
+  const app = new Hono();
+  const noteImagesDir = path.join(ctx.dataDir, "note-images");
+
+  function emit(
+    threadId: string,
+    revision: number,
+    source: "agent" | "user",
+    autoOpen = false,
+  ) {
+    ctx.publish({ threadId, revision, source, autoOpen });
+  }
+
+  // Preferences (~/.config/scratchpad/prefs.json)
+  app.get("/api/prefs", (c) => c.json(ctx.prefs.get()));
+  app.patch("/api/prefs", async (c) => {
+    const body = ScratchpadPrefsPatchSchema.parse(await c.req.json());
+    return c.json(ctx.prefs.update(body));
+  });
+
+  // SSE realtime stream
+  app.get("/api/events", (c) => {
+    const sessionId = c.req.query("sessionId");
+    return streamSSE(c, async (stream) => {
+      const unsub = ctx.subscribe((signal) => {
+        if (sessionId && signal.threadId !== sessionId) return;
+        void stream.writeSSE({
+          event: "update",
+          data: JSON.stringify(signal),
+        });
+      });
+      stream.onAbort(() => unsub());
+      await new Promise<void>((resolve) => {
+        stream.onAbort(() => resolve());
+      });
+    });
+  });
+
+  // Document CRUD & mutations
+  app.get("/api/doc/:id", (c) => {
+    return c.json(ctx.store.get(c.req.param("id")));
+  });
+
+  app.post("/api/doc/:id/set", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        title: z.string().min(1).max(200).optional(),
+        subtitle: z.string().max(400).optional(),
+        layout: z.string().max(200_000).nullable().optional(),
+        blocks: z.array(ScratchpadBlockSchema).max(100).default([]),
+        clearAnnotations: z.boolean().optional(),
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.setDoc(id, body);
+    emit(id, doc.revision, "agent", true);
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/clear", (c) => {
+    const id = c.req.param("id");
+    ctx.store.delete(id);
+    emit(id, 0, "user");
+    return c.json({ ok: true as const });
+  });
+
+  app.post("/api/doc/:id/clear-edits", (c) => {
+    const id = c.req.param("id");
+    const doc = ctx.store.clearPendingEdits(id);
+    if (doc) emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/checklist/toggle", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        blockId: z.string().min(1),
+        itemId: z.string().min(1),
+        status: ChecklistStatusSchema,
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.toggleChecklistItem(
+      id,
+      body.blockId,
+      body.itemId,
+      body.status,
+    );
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/checklist/edit", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        blockId: z.string().min(1),
+        action: z.discriminatedUnion("kind", [
+          z.object({
+            kind: z.literal("add"),
+            title: z.string().min(1).max(400),
+            detail: z.string().max(2000).optional(),
+            tag: z.string().max(40).optional(),
+          }),
+          z.object({
+            kind: z.literal("edit"),
+            itemId: z.string().min(1),
+            title: z.string().min(1).max(400),
+            detail: z.string().max(2000).optional(),
+            tag: z.string().max(40).optional(),
+          }),
+          z.object({ kind: z.literal("remove"), itemId: z.string().min(1) }),
+          z.object({
+            kind: z.literal("reorder"),
+            itemIds: z.array(z.string().min(1)).max(200),
+          }),
+        ]),
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.editChecklist(id, body.blockId, body.action);
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/markdown", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({ blockId: z.string().min(1), content: z.string() })
+      .parse(await c.req.json());
+    const doc = ctx.store.updateMarkdownBlock(id, body.blockId, body.content);
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/table/cell", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        blockId: z.string().min(1),
+        rowIndex: z.number().int().min(0),
+        colKey: z.string().min(1),
+        value: TableCellSchema,
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.updateTableCell(
+      id,
+      body.blockId,
+      body.rowIndex,
+      body.colKey,
+      body.value,
+    );
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/table/rows", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        blockId: z.string().min(1),
+        action: z.discriminatedUnion("kind", [
+          z.object({ kind: z.literal("add") }),
+          z.object({
+            kind: z.literal("remove"),
+            rowIndex: z.number().int().min(0),
+          }),
+        ]),
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.editTableRows(id, body.blockId, body.action);
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/decision", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        blockId: z.string().min(1),
+        weights: z.record(z.string(), z.number().finite()).optional(),
+        selectedOptionId: z.string().nullable().optional(),
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.updateDecision(id, body.blockId, body);
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/inputs", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        blockId: z.string().min(1),
+        values: z.record(z.string(), InputValueSchema),
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.updateInputs(id, body.blockId, body.values);
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/board/move", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        blockId: z.string().min(1),
+        cardId: z.string().min(1),
+        targetColumnId: z.string().min(1),
+        targetIndex: z.number().int().min(0).optional(),
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.moveBoardCard(
+      id,
+      body.blockId,
+      body.cardId,
+      body.targetColumnId,
+      body.targetIndex,
+    );
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/acceptance", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        blockId: z.string().min(1),
+        itemId: z.string().min(1),
+        status: AcceptanceStatusSchema,
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.updateAcceptanceStatus(
+      id,
+      body.blockId,
+      body.itemId,
+      body.status,
+    );
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/variants", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        blockId: z.string().min(1),
+        selectedId: z.string().nullable(),
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.selectVariant(id, body.blockId, body.selectedId);
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/html-state", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        blockId: z.string().min(1),
+        state: z.record(z.string(), z.unknown()),
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.updateHtmlState(id, body.blockId, body.state);
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/layout", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        layout: z.string().max(200_000),
+        summary: z.string().max(400).optional(),
+        before: z.string().max(2000).optional(),
+        after: z.string().max(2000).optional(),
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.updateLayout(id, body.layout, body);
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/annotations", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        blockId: z.string().min(1),
+        body: z.string().min(1).max(4000),
+        anchor: AnnotationAnchorSchema.optional(),
+        images: z.array(z.string().max(300)).max(4).optional(),
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.addAnnotation(id, { ...body, author: "user" });
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/annotations/:noteId/resolve", async (c) => {
+    const id = c.req.param("id");
+    const noteId = c.req.param("noteId");
+    const body = z.object({ resolved: z.boolean() }).parse(await c.req.json());
+    const doc = ctx.store.resolveAnnotation(id, noteId, body.resolved);
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.delete("/api/doc/:id/annotations/:noteId", (c) => {
+    const id = c.req.param("id");
+    const noteId = c.req.param("noteId");
+    const doc = ctx.store.deleteAnnotation(id, noteId);
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/annotations/:noteId/reply", async (c) => {
+    const id = c.req.param("id");
+    const noteId = c.req.param("noteId");
+    const body = z
+      .object({
+        body: z.string().min(1).max(4000),
+        images: z.array(z.string().max(300)).max(4).optional(),
+      })
+      .parse(await c.req.json());
+    const doc = ctx.store.replyToAnnotation(id, noteId, {
+      ...body,
+      author: "user",
+    });
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/note-images", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({ dataUrl: z.string().min(1).max(8_000_000) })
+      .parse(await c.req.json());
+    const match =
+      /^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(
+        body.dataUrl,
+      );
+    if (!match) return c.text("Unsupported image format", 400);
+    const ext = match[1] === "jpeg" ? "jpg" : match[1];
+    const buf = Buffer.from(match[2], "base64");
+    const clean = id.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const dir = path.join(noteImagesDir, clean);
+    fs.mkdirSync(dir, { recursive: true });
+    const fileName = `${randomUUID().slice(0, 12)}.${ext}`;
+    fs.writeFileSync(path.join(dir, fileName), buf);
+    return c.json({ path: `note-images/${clean}/${fileName}` });
+  });
+
+  app.get("/api/note-image", (c) => {
+    const rel = c.req.query("path");
+    if (!rel || !rel.startsWith("note-images/")) return c.text("Invalid", 400);
+    const full = path.resolve(ctx.dataDir, rel);
+    if (!safeWithin(full, noteImagesDir) || !fs.existsSync(full)) {
+      return c.text("Not found", 404);
+    }
+    const mime = IMAGE_MIME[path.extname(full).toLowerCase()] ?? "application/octet-stream";
+    return new Response(fs.readFileSync(full), {
+      headers: { "Content-Type": mime, "X-Content-Type-Options": "nosniff" },
+    });
+  });
+
+  app.get("/api/image", (c) => {
+    const rawPath = c.req.query("path");
+    if (!rawPath) return c.text("Missing path", 400);
+    try {
+      const full = resolveConfinedFile(rawPath, ctx.workspaceRoot);
+      const mime = IMAGE_MIME[path.extname(full).toLowerCase()];
+      if (!mime) return c.text("Unsupported image type", 400);
+      return new Response(fs.readFileSync(full), {
+        headers: {
+          "Content-Type": mime,
+          "X-Content-Type-Options": "nosniff",
+          ...(mime === "image/svg+xml"
+            ? { "Content-Security-Policy": "default-src 'none'" }
+            : {}),
+        },
+      });
+    } catch (err) {
+      return c.text(err instanceof Error ? err.message : "Not found", 404);
+    }
+  });
+
+  app.get("/api/snippet", (c) => {
+    const rawPath = c.req.query("path");
+    const from = c.req.query("from") ? Number(c.req.query("from")) : undefined;
+    const to = c.req.query("to") ? Number(c.req.query("to")) : undefined;
+    if (!rawPath) return c.text("Missing path", 400);
+    try {
+      const full = resolveConfinedFile(rawPath, ctx.workspaceRoot);
+      const text = fs.readFileSync(full, "utf8");
+      const lines = text.split(/\r?\n/);
+      const startLine = Math.max(1, from ?? 1);
+      const endLine = Math.min(lines.length, to ?? lines.length);
+      const content =
+        from !== undefined || to !== undefined
+          ? lines.slice(startLine - 1, endLine).join("\n")
+          : text;
+      return c.json({ content, path: rawPath, startLine });
+    } catch (err) {
+      return c.text(err instanceof Error ? err.message : "Not found", 404);
+    }
+  });
+
+  app.get("/api/doc/:id/revisions", (c) => {
+    return c.json(ctx.store.listRevisions(c.req.param("id")));
+  });
+
+  app.post("/api/doc/:id/revisions/:rev/restore", (c) => {
+    const id = c.req.param("id");
+    const rev = Number(c.req.param("rev"));
+    const doc = ctx.store.restoreRevision(id, rev);
+    emit(id, doc.revision, "user");
+    return c.json(doc);
+  });
+
+  // Serve built standalone SPA assets from dist/web
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const webDist = path.resolve(here, "../dist/web");
+  app.get("/*", (c) => {
+    const reqPath = c.req.path === "/" ? "/index.html" : c.req.path;
+    const target = path.resolve(webDist, reqPath.replace(/^\/+/, ""));
+    const finalFile =
+      safeWithin(target, webDist) && fs.existsSync(target) && fs.statSync(target).isFile()
+        ? target
+        : path.join(webDist, "index.html");
+    if (!fs.existsSync(finalFile)) {
+      return c.text("Standalone UI not built yet. Run `npm run build`.", 404);
+    }
+    const ext = path.extname(finalFile);
+    const ct =
+      ext === ".html"
+        ? "text/html; charset=utf-8"
+        : ext === ".js"
+          ? "text/javascript; charset=utf-8"
+          : ext === ".css"
+            ? "text/css; charset=utf-8"
+            : "application/octet-stream";
+    return new Response(fs.readFileSync(finalFile), {
+      headers: { "Content-Type": ct },
+    });
+  });
+
+  return app;
+}
+
+export function startHttpServer(
+  ctx: StandaloneContext,
+  port = 4319,
+): { url: string; close: () => void } {
+  const app = createHttpApp(ctx);
+  const server = serve({ fetch: app.fetch, port, hostname: "127.0.0.1" });
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: () => server.close(),
+  };
+}

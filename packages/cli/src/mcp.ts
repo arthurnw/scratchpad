@@ -1,0 +1,207 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import {
+  AnnotationAnchorSchema,
+  ScratchpadBlockSchema,
+  summarizeDocumentForAgent,
+} from "@arthurnw/scratchpad-core";
+import { z } from "zod";
+import {
+  createStandaloneContext,
+  startHttpServer,
+  type StandaloneContext,
+} from "./server.ts";
+
+export async function runMcpServer(opts?: {
+  sessionId?: string;
+  port?: number;
+  workspaceRoot?: string;
+}) {
+  const defaultSession = opts?.sessionId ?? "default";
+  const ctx: StandaloneContext = createStandaloneContext({
+    workspaceRoot: opts?.workspaceRoot,
+  });
+
+  // Start local HTTP + SSE UI server alongside MCP so the user can view/edit live
+  let uiUrl = "";
+  try {
+    const srv = startHttpServer(ctx, opts?.port ?? 4319);
+    uiUrl = `${srv.url}/?session=${encodeURIComponent(defaultSession)}`;
+  } catch {
+    uiUrl = `http://127.0.0.1:${opts?.port ?? 4319}/?session=${encodeURIComponent(defaultSession)}`;
+  }
+
+  const server = new McpServer({
+    name: "scratchpad",
+    version: "0.1.0",
+  });
+
+  server.tool(
+    "scratchpad_set",
+    "Create or replace the Scratchpad document with an optional HTML/CSS layout (<block id='...' /> slots) and strongly-typed interactive blocks.",
+    {
+      sessionId: z.string().min(1).optional(),
+      title: z.string().min(1).max(200).optional(),
+      subtitle: z.string().max(400).optional(),
+      layout: z.string().max(200_000).nullable().optional(),
+      blocks: z.array(ScratchpadBlockSchema).max(100).default([]),
+      clearAnnotations: z.boolean().optional(),
+    },
+    async (args) => {
+      const sid = args.sessionId ?? defaultSession;
+      const doc = ctx.store.setDoc(sid, args);
+      ctx.publish({ threadId: sid, revision: doc.revision, source: "agent", autoOpen: true });
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)). View at ${uiUrl}`,
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    "scratchpad_upsert_block",
+    "Add or update a single block by id without rewriting sibling blocks or layout.",
+    {
+      sessionId: z.string().min(1).optional(),
+      block: ScratchpadBlockSchema,
+      title: z.string().min(1).max(200).optional(),
+      subtitle: z.string().max(400).optional(),
+      position: z.enum(["start", "end"]).optional(),
+      afterBlockId: z.string().min(1).optional(),
+    },
+    async (args) => {
+      const sid = args.sessionId ?? defaultSession;
+      const doc = ctx.store.upsertBlock(sid, args);
+      ctx.publish({ threadId: sid, revision: doc.revision, source: "agent", autoOpen: true });
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Upserted ${args.block.type} block "${args.block.id}" (rev ${doc.revision}).`,
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    "scratchpad_remove_block",
+    "Remove a block by id from the Scratchpad.",
+    {
+      sessionId: z.string().min(1).optional(),
+      blockId: z.string().min(1),
+    },
+    async (args) => {
+      const sid = args.sessionId ?? defaultSession;
+      const doc = ctx.store.removeBlock(sid, args.blockId);
+      if (!doc) {
+        return { content: [{ type: "text", text: "Scratchpad is empty." }] };
+      }
+      ctx.publish({ threadId: sid, revision: doc.revision, source: "agent" });
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Removed block "${args.blockId}" (rev ${doc.revision}).`,
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    "scratchpad_read",
+    "Read current Scratchpad state, user manual edits, interactive widget values, and all user annotations.",
+    {
+      sessionId: z.string().min(1).optional(),
+      includeRawJson: z.boolean().optional(),
+    },
+    async (args) => {
+      const sid = args.sessionId ?? defaultSession;
+      const doc = ctx.store.markAgentRead(sid);
+      if (!doc) {
+        return {
+          content: [{ type: "text", text: `No scratchpad yet. View at ${uiUrl}` }],
+        };
+      }
+      const summary = summarizeDocumentForAgent(doc);
+      return {
+        content: [
+          {
+            type: "text",
+            text: args.includeRawJson
+              ? `${summary}\n\n\`\`\`json\n${JSON.stringify(doc, null, 2)}\n\`\`\``
+              : summary,
+          },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    "scratchpad_comment",
+    "Add an agent comment thread on a block or the whole document (blockId: '__canvas__').",
+    {
+      sessionId: z.string().min(1).optional(),
+      blockId: z.string().min(1).default("__canvas__"),
+      anchor: AnnotationAnchorSchema.optional(),
+      body: z.string().min(1).max(4000),
+    },
+    async (args) => {
+      const sid = args.sessionId ?? defaultSession;
+      const doc = ctx.store.addAnnotation(sid, {
+        blockId: args.blockId,
+        anchor: args.anchor,
+        body: args.body,
+        author: "agent",
+      });
+      ctx.publish({ threadId: sid, revision: doc.revision, source: "agent" });
+      const added = doc.annotations[doc.annotations.length - 1];
+      return {
+        content: [
+          { type: "text", text: `Added comment ${added.id} on ${args.blockId}.` },
+        ],
+      };
+    },
+  );
+
+  server.tool(
+    "scratchpad_resolve_annotation",
+    "Resolve (or reopen) user annotations, optionally nesting an agent reply in the thread.",
+    {
+      sessionId: z.string().min(1).optional(),
+      annotationIds: z.array(z.string().min(1)).min(1).max(50),
+      resolved: z.boolean().default(true),
+      reply: z.string().max(1000).optional(),
+    },
+    async (args) => {
+      const sid = args.sessionId ?? defaultSession;
+      let doc = null;
+      for (const id of args.annotationIds) {
+        try {
+          doc = ctx.store.resolveAnnotation(sid, id, args.resolved, true, args.reply);
+        } catch {
+          // skip missing
+        }
+      }
+      if (doc) {
+        ctx.publish({ threadId: sid, revision: doc.revision, source: "agent" });
+      }
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Updated ${args.annotationIds.length} annotation(s).`,
+          },
+        ],
+      };
+    },
+  );
+
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+}

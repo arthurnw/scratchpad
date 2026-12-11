@@ -1,0 +1,280 @@
+import type {
+  AnnotationAnchor,
+  ScratchpadBlock,
+  ScratchpadDocument,
+  ScratchpadPendingEdit,
+} from "./schema.ts";
+
+export function formatAnchorLabel(anchor?: AnnotationAnchor): string | null {
+  if (!anchor || anchor.kind === "block") return null;
+  switch (anchor.kind) {
+    case "quote": {
+      const trimmed = anchor.quote.replace(/\s+/g, " ").trim();
+      const clipped = trimmed.length > 72 ? `${trimmed.slice(0, 72)}…` : trimmed;
+      return `“${clipped}”`;
+    }
+    case "item":
+      return anchor.label ? `Item: ${anchor.label}` : `Item #${anchor.itemId}`;
+    case "row":
+      return anchor.label
+        ? `Row ${anchor.rowIndex + 1}: ${anchor.label}`
+        : `Row ${anchor.rowIndex + 1}`;
+    case "lines":
+      return anchor.start === anchor.end
+        ? `Line ${anchor.start}`
+        : `Lines ${anchor.start}–${anchor.end}`;
+    case "point":
+      return `Pin (${Math.round(anchor.x)}%, ${Math.round(anchor.y)}%)`;
+  }
+}
+
+export function blockLabel(block: ScratchpadBlock | undefined, blockId: string): string {
+  if (blockId === "__canvas__") return "Document";
+  if (!block) return `Removed block (${blockId})`;
+  if (block.title) return `${block.title} (${block.id})`;
+  return `${block.type} (${block.id})`;
+}
+
+export function formatTextDiffSnippet(
+  before: string,
+  after: string,
+  maxSnippet = 140,
+): string {
+  const a = before.replace(/\s+/g, " ").trim();
+  const b = after.replace(/\s+/g, " ").trim();
+  if (a === b) return "";
+
+  if (a.length <= maxSnippet && b.length <= maxSnippet) {
+    return ` (“${a}” → “${b}”)`;
+  }
+
+  // Find longest common prefix
+  let prefix = 0;
+  const minLen = Math.min(a.length, b.length);
+  while (prefix < minLen && a[prefix] === b[prefix]) {
+    prefix++;
+  }
+  // Find longest common suffix (non-overlapping with prefix)
+  let suffix = 0;
+  while (
+    suffix < minLen - prefix &&
+    a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+
+  const ctx = 24;
+  const start = Math.max(0, prefix - ctx);
+  const aEnd = Math.min(a.length, a.length - suffix + ctx);
+  const bEnd = Math.min(b.length, b.length - suffix + ctx);
+
+  const aSlice = `${start > 0 ? "…" : ""}${a.slice(start, aEnd).slice(0, maxSnippet)}${aEnd < a.length ? "…" : ""}`;
+  const bSlice = `${start > 0 ? "…" : ""}${b.slice(start, bEnd).slice(0, maxSnippet)}${bEnd < b.length ? "…" : ""}`;
+  return ` (“${aSlice}” → “${bSlice}”)`;
+}
+
+export function formatSingleEditForChat(
+  title: string,
+  edit: Pick<ScratchpadPendingEdit, "target" | "summary" | "before" | "after">,
+): string {
+  const diff =
+    edit.before !== undefined && edit.after !== undefined
+      ? formatTextDiffSnippet(edit.before, edit.after)
+      : "";
+  return `Updated Scratchpad "${title}" — [${edit.target}] ${edit.summary}${diff}`;
+}
+
+export function formatAnnotationsForChat(
+  doc: ScratchpadDocument,
+  onlyUnresolved = true,
+): string {
+  const blocksById = new Map(doc.blocks.map((b) => [b.id, b]));
+  const notes = doc.annotations.filter((a) =>
+    onlyUnresolved ? !a.resolved : true,
+  );
+  const edits = doc.pendingEdits ?? [];
+
+  const lines: string[] = [];
+  lines.push(`Updates from Scratchpad "${doc.title}":`);
+
+  if (edits.length > 0) {
+    lines.push("");
+    lines.push(`### Manual edits (${edits.length})`);
+    for (const edit of edits) {
+      const diff =
+        edit.before !== undefined && edit.after !== undefined
+          ? formatTextDiffSnippet(edit.before, edit.after)
+          : "";
+      lines.push(`- [${edit.target}] ${edit.summary}${diff}`);
+    }
+  }
+
+  if (notes.length > 0) {
+    if (edits.length > 0) {
+      lines.push("");
+      lines.push(`### Notes (${notes.length})`);
+    }
+    for (const note of notes) {
+      const target = blockLabel(blocksById.get(note.blockId), note.blockId);
+      const anchor = formatAnchorLabel(note.anchor);
+      const prefix = anchor ? `[${target} — ${anchor}]` : `[${target}]`;
+      const imgSuffix =
+        note.images && note.images.length > 0
+          ? ` (${note.images.length} screenshot${note.images.length === 1 ? "" : "s"}: ${note.images.join(", ")})`
+          : "";
+      lines.push(`- ${prefix} ${note.body}${imgSuffix}`);
+      for (const rep of note.replies ?? []) {
+        const repImgs =
+          rep.images && rep.images.length > 0
+            ? ` (${rep.images.length} screenshot${rep.images.length === 1 ? "" : "s"}: ${rep.images.join(", ")})`
+            : "";
+        lines.push(`  - [${rep.author} reply] ${rep.body}${repImgs}`);
+      }
+    }
+  }
+
+  // Include interactive selections and checklist status if not already covered in pendingEdits
+  const editedTargets = new Set(edits.map((e) => e.target));
+  for (const block of doc.blocks) {
+    if (
+      block.type === "decision" &&
+      block.selectedOptionId &&
+      !editedTargets.has(`decision (${block.id})`)
+    ) {
+      const opt = block.options.find((o) => o.id === block.selectedOptionId);
+      if (opt) {
+        lines.push(
+          `- [${blockLabel(block, block.id)}] Selected option: ${opt.name}`,
+        );
+      }
+    } else if (
+      block.type === "checklist" &&
+      notes.length === 0 &&
+      edits.length === 0
+    ) {
+      const done = block.items.filter((i) => i.status === "done");
+      if (done.length > 0) {
+        lines.push(
+          `- [${blockLabel(block, block.id)}] Checked done (${done.length}/${block.items.length}): ${done.map((i) => i.title).join("; ")}`,
+        );
+      }
+    }
+  }
+
+  return lines.join("\n");
+}
+
+export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
+  const unresolved = doc.annotations.filter((a) => !a.resolved);
+  const resolved = doc.annotations.filter((a) => a.resolved);
+  const blocksById = new Map(doc.blocks.map((b) => [b.id, b]));
+
+  const out: string[] = [];
+  out.push(
+    `# Scratchpad: ${doc.title} (rev ${doc.revision}, ${doc.blocks.length} block(s))`,
+  );
+  if (doc.subtitle) out.push(doc.subtitle);
+
+  out.push("");
+  out.push("## Blocks");
+  for (const block of doc.blocks) {
+    const label = blockLabel(block, block.id);
+    if (block.type === "checklist") {
+      const done = block.items.filter((i) => i.status === "done").length;
+      out.push(`- **${label}**: ${done}/${block.items.length} done`);
+      for (const item of block.items) {
+        out.push(`  - [${item.status}] (${item.id}) ${item.title}`);
+      }
+    } else if (block.type === "decision") {
+      const picked = block.selectedOptionId
+        ? block.options.find((o) => o.id === block.selectedOptionId)?.name ??
+          block.selectedOptionId
+        : "none";
+      const weights = block.criteria
+        .map((c) => `${c.label}=${c.weight}`)
+        .join(", ");
+      out.push(`- **${label}**: selected=${picked}; weights: ${weights}`);
+    } else if (block.type === "inputs") {
+      const vals = block.fields
+        .map((f) => {
+          const v = block.values?.[f.id] ?? f.defaultValue;
+          return v !== undefined ? `${f.label}=${String(v)}` : null;
+        })
+        .filter((s): s is string => s !== null);
+      out.push(
+        `- **${label}**: ${vals.length > 0 ? vals.join(", ") : "no values set"}`,
+      );
+    } else if (block.type === "board") {
+      const colSummary = block.columns
+        .map((c) => `${c.title} (${c.cards.length})`)
+        .join(" | ");
+      out.push(`- **${label}**: ${colSummary}`);
+    } else if (block.type === "acceptance") {
+      const passed = block.items.filter((i) => i.status === "passed").length;
+      out.push(`- **${label}**: ${passed}/${block.items.length} passed`);
+      for (const item of block.items) {
+        out.push(`  - [${item.status}] (${item.id}) ${item.criterion}`);
+      }
+    } else if (block.type === "variants") {
+      const picked = block.selectedId
+        ? block.options.find((o) => o.id === block.selectedId)?.label ??
+          block.selectedId
+        : "none";
+      out.push(`- **${label}**: selected=${picked}`);
+    } else if (block.type === "html") {
+      const stateKeys = block.state ? Object.keys(block.state) : [];
+      out.push(
+        `- **${label}**: html${block.fullBleed ? " (fullBleed)" : ""}${
+          stateKeys.length > 0 ? `; state=${JSON.stringify(block.state)}` : ""
+        }`,
+      );
+    } else {
+      out.push(`- **${label}**`);
+    }
+  }
+
+  const pendingEdits = doc.pendingEdits ?? [];
+  if (pendingEdits.length > 0) {
+    out.push("");
+    out.push(`## Manual user edits since last read (${pendingEdits.length})`);
+    for (const edit of pendingEdits) {
+      const diff =
+        edit.before !== undefined && edit.after !== undefined
+          ? formatTextDiffSnippet(edit.before, edit.after, 160)
+          : "";
+      out.push(`- [${edit.target}] ${edit.summary}${diff}`);
+    }
+  }
+
+  out.push("");
+  out.push(`## Unresolved annotations (${unresolved.length})`);
+  if (unresolved.length === 0) {
+    out.push("_None_");
+  } else {
+    for (const a of unresolved) {
+      const target = blockLabel(blocksById.get(a.blockId), a.blockId);
+      const anchor = formatAnchorLabel(a.anchor);
+      const imgSuffix =
+        a.images && a.images.length > 0
+          ? ` [screenshots: ${a.images.join(", ")}]`
+          : "";
+      out.push(
+        `- (${a.id}) [${target}${anchor ? ` — ${anchor}` : ""}] (${a.author}): ${a.body}${imgSuffix}`,
+      );
+      for (const rep of a.replies ?? []) {
+        out.push(`  - (${rep.author} reply): ${rep.body}`);
+      }
+    }
+  }
+
+  if (resolved.length > 0) {
+    out.push("");
+    out.push(`## Resolved annotations (${resolved.length})`);
+    for (const a of resolved.slice(-10)) {
+      const target = blockLabel(blocksById.get(a.blockId), a.blockId);
+      out.push(`- (${a.id}) [${target}]: ${a.body}`);
+    }
+  }
+
+  return out.join("\n");
+}
