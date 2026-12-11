@@ -1,3 +1,4 @@
+import { sanitizeMermaidSource } from "@arthurnw/scratchpad-core/mermaid";
 import mermaid from "mermaid";
 import { useEffect, useId, useState } from "react";
 
@@ -114,28 +115,55 @@ export function ScratchpadMermaid({
       .toString(36)
       .slice(2, 6)}`;
 
-    mermaid
-      .render(renderId, source)
-      .then((res) => {
+    const softenSvg = (rawSvg: string) =>
+      // Ensure rounded corners work in both browsers and SVG-to-PNG export
+      // (where SVG rx/ry attributes are honored even if CSS rx is ignored).
+      rawSvg.replace(
+        /<rect\b([^>]*class="[^"]*(?:label-container|outer)[^"]*"[^>]*)>/g,
+        (match, attrs: string) => {
+          if (/\brx=/.test(attrs)) return match;
+          return `<rect${attrs} rx="10" ry="10">`;
+        },
+      );
+
+    const cleanupOrphan = (id: string) => {
+      if (typeof document === "undefined") return;
+      document.getElementById(`d${id}`)?.remove();
+    };
+
+    const renderDiagram = async () => {
+      try {
+        const res = await mermaid.render(renderId, source);
         if (!cancelled) {
-          // Ensure rounded corners work in both browsers and SVG-to-PNG export
-          // (where SVG rx/ry attributes are honored even if CSS rx is ignored).
-          const softened = res.svg.replace(
-            /<rect\b([^>]*class="[^"]*(?:label-container|outer)[^"]*"[^>]*)>/g,
-            (match, attrs: string) => {
-              if (/\brx=/.test(attrs)) return match;
-              return `<rect${attrs} rx="10" ry="10">`;
-            },
-          );
-          setSvg(softened);
+          setSvg(softenSvg(res.svg));
           setError(null);
         }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Mermaid render failed");
+        return;
+      } catch (firstErr) {
+        cleanupOrphan(renderId);
+        const repaired = sanitizeMermaidSource(source);
+        if (repaired !== source) {
+          const fallbackId = `${renderId}_sanitized`;
+          try {
+            const res = await mermaid.render(fallbackId, repaired);
+            if (!cancelled) {
+              setSvg(softenSvg(res.svg));
+              setError(null);
+            }
+            return;
+          } catch {
+            cleanupOrphan(fallbackId);
+          }
         }
-      });
+        if (!cancelled) {
+          setError(
+            firstErr instanceof Error ? firstErr.message : "Mermaid render failed",
+          );
+        }
+      }
+    };
+
+    void renderDiagram();
 
     return () => {
       cancelled = true;
@@ -145,9 +173,15 @@ export function ScratchpadMermaid({
 
   if (error) {
     return (
-      <pre className="m-0 overflow-x-auto rounded bg-muted/40 p-2 font-mono text-xs text-muted-foreground">
-        {source}
-      </pre>
+      <div className="space-y-2">
+        <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-300">
+          <span className="font-medium">Mermaid syntax error: </span>
+          <span className="font-mono text-[11px]">{error}</span>
+        </div>
+        <pre className="m-0 overflow-x-auto rounded bg-muted/40 p-2 font-mono text-xs text-muted-foreground">
+          {source}
+        </pre>
+      </div>
     );
   }
   if (!svg) {

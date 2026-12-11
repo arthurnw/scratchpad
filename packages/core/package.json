@@ -9,6 +9,7 @@
     "./format": "./src/format.ts",
     "./prefs": "./src/prefs.ts",
     "./export": "./src/export.ts",
+    "./mermaid": "./src/mermaid.ts",
     "./export-template.html": "./assets/export-template.html"
   },
   "scripts": {
