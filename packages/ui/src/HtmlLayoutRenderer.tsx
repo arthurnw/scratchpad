@@ -144,7 +144,7 @@ function sanitizeScopedCss(raw: string, scopeAttr: string): string {
       .replace(/javascript:/gi, "")
       .replace(/behavior\s*:[^;]*;?/gi, ""),
   );
-  // CSS nesting scopes every selector inside the canvas root so styles cannot leak to BB chrome
+  // CSS nesting scopes every selector inside the canvas root so styles cannot leak to host chrome
   return `[data-scratchpad-canvas="${scopeAttr}"] {\n${cleaned}\n}`;
 }
 
