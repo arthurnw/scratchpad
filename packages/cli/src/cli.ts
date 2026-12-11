@@ -56,7 +56,7 @@ function parseArgs(argv: string[]): ParsedArgs {
       } else {
         const k = arg.slice(2);
         const next = argv[i + 1];
-        if (next !== undefined && !next.startsWith("-")) {
+        if (next !== undefined && (next === "-" || !next.startsWith("-"))) {
           flags.set(k, next);
           pushMulti(k, next);
           i++;
@@ -190,6 +190,10 @@ if (rawCmd === "mcp") {
   }
   const port = Number(strFlag(parsed, "port") ?? "4319");
   await runMcpServer({ port, sessionId });
+  await new Promise<void>((resolve) => {
+    process.stdin.on("end", () => resolve());
+    process.stdin.on("close", () => resolve());
+  });
   process.exit(0);
 }
 

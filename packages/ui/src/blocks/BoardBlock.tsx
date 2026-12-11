@@ -37,8 +37,11 @@ export function BoardBlock({
       data-no-secondary-panel-swipe
       className="flex gap-3 overflow-x-auto pb-1"
     >
-      {block.columns.map((col) => {
+      {block.columns.map((col, colIdx) => {
         const isOver = overColId === col.id && dragCardId !== null;
+        const prevCol = colIdx > 0 ? block.columns[colIdx - 1] : null;
+        const nextCol =
+          colIdx < block.columns.length - 1 ? block.columns[colIdx + 1] : null;
         return (
           <div
             key={col.id}
@@ -128,17 +131,47 @@ export function BoardBlock({
                       {card.detail}
                     </p>
                   )}
-                  {card.tag && (
-                    <div className="mt-1.5">
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                          TAG_TONE[card.tone ?? "default"]
-                        }`}
-                      >
-                        {card.tag}
-                      </span>
+                  <div className="mt-1.5 flex items-center justify-between gap-2">
+                    <div>
+                      {card.tag && (
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                            TAG_TONE[card.tone ?? "default"]
+                          }`}
+                        >
+                          {card.tag}
+                        </span>
+                      )}
                     </div>
-                  )}
+                    {(prevCol || nextCol) && (
+                      <div className="flex items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover/card:opacity-100">
+                        {prevCol && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-5 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                            aria-label={`Move ${card.title} to ${prevCol.title}`}
+                            onClick={() => onMoveCard(card.id, prevCol.id)}
+                          >
+                            ‹
+                          </Button>
+                        )}
+                        {nextCol && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-5 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+                            aria-label={`Move ${card.title} to ${nextCol.title}`}
+                            onClick={() => onMoveCard(card.id, nextCol.id)}
+                          >
+                            ›
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               ))}
 

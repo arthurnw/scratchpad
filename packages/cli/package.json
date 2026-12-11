@@ -9,6 +9,7 @@
     "build": "vite build && npm run build:export",
     "build:export": "vite build --config vite.export.config.ts && mv ../core/assets/export.html ../core/assets/export-template.html",
     "dev": "vite",
+    "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
