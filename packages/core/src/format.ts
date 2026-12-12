@@ -319,7 +319,6 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
     `# Scratchpad: ${doc.title} (rev ${doc.revision}, ${doc.blocks.length} block(s))`,
   );
   if (doc.subtitle) out.push(doc.subtitle);
-  out.push(formatCompactOutline(doc));
 
   if (doc.pages && doc.pages.length > 0) {
     out.push("");

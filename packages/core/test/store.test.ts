@@ -824,7 +824,9 @@ describe("ScratchpadStore", () => {
     assert.ok(outline.includes("Thin view speed (2 blocks, 2 collapsed, 1 open note)"));
 
     const summary = summarizeDocumentForAgent(doc);
-    assert.ok(summary.includes(outline));
+    assert.ok(!summary.includes(outline));
+    assert.ok(summary.includes("**Overview** (overview): [open-q, prs] — 1 open choice, 1 open note"));
+    assert.ok(summary.includes("**Thin view speed** (deep-dive): [timings, arch] — 2 collapsed, 1 open note"));
     assert.ok(summary.includes("**Dev timings (settled) (timings)** [collapsed]"));
     assert.ok(summary.includes("**Join graph (arch)** [collapsed]"));
 
