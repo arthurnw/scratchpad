@@ -11,7 +11,9 @@ import {
 } from "../src/export.ts";
 import {
   formatAnnotationsForChat,
+  formatCompactOutline,
   formatTextDiffSnippet,
+  getPageOpenActionCounts,
   summarizeDocumentForAgent,
 } from "../src/format.ts";
 import { ScratchpadPrefsStore } from "../src/prefs.ts";
@@ -727,5 +729,114 @@ describe("ScratchpadStore", () => {
     // Ambient hint guides agents to use `choices` for open decisions
     const hint = store.getAmbientHint("thr_choices", { proactive: true });
     assert.ok(hint && hint.includes("`choices`"));
+  });
+
+  it("supports collapsible/collapsed on any block, page open-action counts, and compact structural outlines", () => {
+    const store = createStore();
+    let doc = store.setDoc("thr_lifecycle", {
+      title: "Migration Tracker",
+      subtitle: "PR #8286 ready; 1 open decision",
+      pages: [
+        { id: "overview", title: "Overview", blockIds: ["open-q", "prs"] },
+        { id: "deep-dive", title: "Thin view speed", blockIds: ["timings", "arch"] },
+      ],
+      blocks: [
+        {
+          id: "open-q",
+          type: "choices",
+          title: "Needs you",
+          questions: [
+            {
+              id: "bot-points",
+              question: "Make all four bot points follow-ups?",
+              allowOther: true,
+              selectedIds: [],
+              options: [
+                { id: "yes", label: "Yes", recommended: true },
+                { id: "no", label: "No" },
+              ],
+            },
+          ],
+        },
+        {
+          id: "prs",
+          type: "table",
+          title: "Open PRs",
+          columns: [{ key: "pr", label: "PR" }],
+          rows: [{ pr: "#8286" }],
+        },
+        {
+          id: "timings",
+          type: "table",
+          title: "Dev timings (settled)",
+          collapsible: true,
+          collapsed: true,
+          columns: [{ key: "q", label: "Query" }],
+          rows: [{ q: "A" }],
+        },
+        {
+          id: "arch",
+          type: "diagram",
+          title: "Join graph",
+          collapsed: true,
+          mermaid: "flowchart LR\n  A --> B",
+        },
+      ],
+    });
+
+    // Non-markdown blocks preserve collapsible/collapsed fields
+    const timings = doc.blocks.find((b) => b.id === "timings");
+    const arch = doc.blocks.find((b) => b.id === "arch");
+    assert.equal(timings?.collapsible, true);
+    assert.equal(timings?.collapsed, true);
+    assert.equal(arch?.collapsed, true);
+
+    // Add a block annotation on Overview and a page-scoped rect annotation on deep-dive
+    doc = store.addAnnotation("thr_lifecycle", {
+      blockId: "prs",
+      body: "Update #8286 status",
+      author: "user",
+    });
+    doc = store.addAnnotation("thr_lifecycle", {
+      blockId: "__canvas__",
+      anchor: { kind: "rect", x: 10, y: 10, width: 20, height: 20, pageId: "deep-dive" },
+      body: "Check timing row",
+      author: "user",
+    });
+
+    const overviewCounts = getPageOpenActionCounts(doc, doc.pages![0]);
+    assert.deepEqual(overviewCounts, {
+      openChoices: 1,
+      openAnnotations: 1,
+      total: 2,
+    });
+    const deepDiveCounts = getPageOpenActionCounts(doc, doc.pages![1]);
+    assert.deepEqual(deepDiveCounts, {
+      openChoices: 0,
+      openAnnotations: 1,
+      total: 1,
+    });
+
+    // Compact outline and agent summary report tabs, collapsed blocks, open choices, and open notes
+    const outline = formatCompactOutline(doc);
+    assert.ok(outline.includes("4 blocks, 2 tabs, 2 collapsed, 1 open choice, 2 open notes"));
+    assert.ok(outline.includes("Overview (2 blocks, 1 open choice, 1 open note)"));
+    assert.ok(outline.includes("Thin view speed (2 blocks, 2 collapsed, 1 open note)"));
+
+    const summary = summarizeDocumentForAgent(doc);
+    assert.ok(summary.includes(outline));
+    assert.ok(summary.includes("**Dev timings (settled) (timings)** [collapsed]"));
+    assert.ok(summary.includes("**Join graph (arch)** [collapsed]"));
+
+    // Answering the choice drops Overview openChoices to 0
+    doc = store.updateChoice("thr_lifecycle", "open-q", "bot-points", {
+      selectedIds: ["yes"],
+    })!;
+    assert.equal(getPageOpenActionCounts(doc, doc.pages![0]).openChoices, 0);
+
+    // Ambient hint includes current-state lifecycle guidance and three shapes
+    const hint = store.getAmbientHint("thr_lifecycle", { proactive: true })!;
+    assert.ok(hint.includes("Treat Scratchpad as current state, not an append-only log"));
+    assert.ok(hint.includes("Match the canvas shape to the task"));
   });
 });

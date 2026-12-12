@@ -87,8 +87,14 @@ export function BlockShell({
   const [popoverPos, setPopoverPos] = useState<{ left: number; top: number } | null>(
     null,
   );
+  const isCollapsible = Boolean(block.collapsible || block.collapsed);
+  const [collapsed, setCollapsed] = useState(Boolean(block.collapsed));
   const badgeRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setCollapsed(Boolean(block.collapsed));
+  }, [block.collapsed]);
 
   const unresolvedCount = annotations.filter((a) => !a.resolved).length;
   const scopeLabel = blockLabel(block, block.id);
@@ -202,38 +208,65 @@ export function BlockShell({
       </div>
     ) : null;
 
-  const rectLayer = !hideRectOverlays ? (
-    <RectAnnotationsLayer
-      annotations={annotations}
-      badgeLabels={rectBadgeLabels}
-      draftRect={draftRect}
-    />
-  ) : null;
+  const rectLayer =
+    !hideRectOverlays && !collapsed ? (
+      <RectAnnotationsLayer
+        annotations={annotations}
+        badgeLabels={rectBadgeLabels}
+        draftRect={draftRect}
+      />
+    ) : null;
 
   if (variant === "compact") {
     const showTopRow = Boolean(
-      block.title || unresolvedCount > 0 || headerActions,
+      block.title || unresolvedCount > 0 || headerActions || isCollapsible,
     );
 
     return (
       <section
         data-scratchpad-block={block.id}
+        data-collapsed={collapsed ? "true" : undefined}
         className={`group/block relative rounded-lg transition-shadow ${
           justUpdated ? "scratchpad-block-updated" : ""
         }`}
       >
         {showTopRow && (
           <div className="mb-1 flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              {block.title && (
-                <h3 className="truncate text-xs font-semibold text-foreground">
-                  {block.title}
-                </h3>
+            <div className="flex min-w-0 items-center gap-1.5">
+              {isCollapsible ? (
+                <button
+                  type="button"
+                  onClick={() => setCollapsed((v) => !v)}
+                  aria-expanded={!collapsed}
+                  className={`flex min-w-0 items-center gap-1 text-left transition-colors hover:text-foreground ${
+                    collapsed ? "text-muted-foreground" : "text-foreground"
+                  }`}
+                >
+                  <Icon
+                    name={collapsed ? "ChevronRight" : "ChevronDown"}
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                  />
+                  {block.title ? (
+                    <h3 className="truncate text-xs font-semibold">
+                      {block.title}
+                    </h3>
+                  ) : (
+                    <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      {block.type}
+                    </span>
+                  )}
+                </button>
+              ) : (
+                block.title && (
+                  <h3 className="truncate text-xs font-semibold text-foreground">
+                    {block.title}
+                  </h3>
+                )
               )}
               {badgeButton}
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              {headerActions}
+              {!collapsed && headerActions}
               {!hasInternalNoteButton && (
                 <Button
                   type="button"
@@ -256,17 +289,19 @@ export function BlockShell({
           </div>
         )}
 
-        <div
-          className={
-            flushBody
-              ? "overflow-hidden rounded-md border border-border/60 bg-card"
-              : ""
-          }
-        >
-          {children}
-        </div>
+        {!collapsed && (
+          <div
+            className={
+              flushBody
+                ? "overflow-hidden rounded-md border border-border/60 bg-card"
+                : ""
+            }
+          >
+            {children}
+          </div>
+        )}
 
-        {!showTopRow && !hasInternalNoteButton && (
+        {!showTopRow && !hasInternalNoteButton && !collapsed && (
           <div className="mt-1 flex justify-end opacity-0 transition-opacity group-hover/block:opacity-100 focus-within:opacity-100">
             <Button
               type="button"
@@ -311,13 +346,43 @@ export function BlockShell({
   return (
     <section
       data-scratchpad-block={block.id}
+      data-collapsed={collapsed ? "true" : undefined}
       className={`group/block relative rounded-lg border border-border bg-card text-card-foreground shadow-2xs transition-shadow ${
         justUpdated ? "scratchpad-block-updated" : ""
-      }`}
+      } ${collapsed ? "opacity-80 hover:opacity-100" : ""}`}
     >
-      <div className="flex items-center justify-between gap-2 rounded-t-lg border-b border-border/50 bg-muted/20 px-3 py-1.5">
-        <div className="flex min-w-0 items-center gap-2">
-          {block.title ? (
+      <div
+        className={`flex items-center justify-between gap-2 bg-muted/20 px-3 py-1.5 ${
+          collapsed
+            ? "rounded-lg"
+            : "rounded-t-lg border-b border-border/50"
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          {isCollapsible ? (
+            <button
+              type="button"
+              onClick={() => setCollapsed((v) => !v)}
+              aria-expanded={!collapsed}
+              className={`flex min-w-0 items-center gap-1 text-left transition-colors hover:text-foreground ${
+                collapsed ? "text-muted-foreground" : "text-foreground"
+              }`}
+            >
+              <Icon
+                name={collapsed ? "ChevronRight" : "ChevronDown"}
+                className="size-3.5 shrink-0 text-muted-foreground"
+              />
+              {block.title ? (
+                <h3 className="truncate text-xs font-semibold">
+                  {block.title}
+                </h3>
+              ) : (
+                <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  {block.type}
+                </span>
+              )}
+            </button>
+          ) : block.title ? (
             <h3 className="truncate text-xs font-semibold text-foreground">
               {block.title}
             </h3>
@@ -329,7 +394,7 @@ export function BlockShell({
           {badgeButton}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {headerActions}
+          {!collapsed && headerActions}
           <Button
             type="button"
             variant="ghost"
@@ -349,9 +414,11 @@ export function BlockShell({
         </div>
       </div>
 
-      <div className={flushBody ? "overflow-hidden rounded-b-lg" : "p-3"}>
-        {children}
-      </div>
+      {!collapsed && (
+        <div className={flushBody ? "overflow-hidden rounded-b-lg" : "p-3"}>
+          {children}
+        </div>
+      )}
 
       {rectLayer}
 

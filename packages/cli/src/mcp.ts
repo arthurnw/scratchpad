@@ -10,6 +10,7 @@ import {
   SessionGrantAccessSchema,
   TaskPrioritySchema,
   ToneSchema,
+  formatCompactOutline,
   summarizeDocumentForAgent,
   type SessionAccessMode,
   type SessionGrantAccess,
@@ -162,7 +163,7 @@ export async function runMcpServer(opts?: {
         content: [
           {
             type: "text",
-            text: `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)). View at ${sessionUrl(sid)}`,
+            text: `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)). View at ${sessionUrl(sid)}\n${formatCompactOutline(doc)}`,
           },
         ],
       };
@@ -171,7 +172,7 @@ export async function runMcpServer(opts?: {
 
   server.tool(
     "scratchpad_upsert_block",
-    "Add or update a single block by id without rewriting sibling blocks or layout. Optionally assign it to a sub-tab via pageId/pageTitle. Use `choices` for interactive decisions/questions with options (never `checklist` or `markdown`).",
+    "Add or update a single block by id without rewriting sibling blocks or layout. Optionally assign it to a sub-tab via pageId/pageTitle, or set collapsed: true on settled deep-dives. Use `choices` for interactive decisions/questions with options (never `checklist` or `markdown`).",
     {
       sessionId: z.string().min(1).optional(),
       block: ScratchpadBlockSchema,
@@ -192,7 +193,7 @@ export async function runMcpServer(opts?: {
         content: [
           {
             type: "text",
-            text: `Upserted ${args.block.type} block "${args.block.id}" (rev ${doc.revision}). View at ${sessionUrl(sid)}`,
+            text: `Upserted ${args.block.type} block "${args.block.id}" (rev ${doc.revision}). View at ${sessionUrl(sid)}\n${formatCompactOutline(doc)}`,
           },
         ],
       };
@@ -219,7 +220,7 @@ export async function runMcpServer(opts?: {
         content: [
           {
             type: "text",
-            text: `Removed block "${args.blockId}" (rev ${doc.revision}).`,
+            text: `Removed block "${args.blockId}" (rev ${doc.revision}).\n${formatCompactOutline(doc)}`,
           },
         ],
       };

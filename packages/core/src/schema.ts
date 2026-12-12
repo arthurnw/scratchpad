@@ -29,6 +29,8 @@ export type Tone = z.infer<typeof ToneSchema>;
 const BaseBlockFields = {
   id: z.string().min(1).max(120),
   title: z.string().max(200).optional(),
+  collapsible: z.boolean().optional(),
+  collapsed: z.boolean().optional(),
 };
 
 export const MarkdownBlockSchema = z.object({
@@ -36,8 +38,6 @@ export const MarkdownBlockSchema = z.object({
   type: z.literal("markdown"),
   content: z.string(),
   tone: ToneSchema.optional(),
-  collapsible: z.boolean().optional(),
-  collapsed: z.boolean().optional(),
 });
 
 export const ChecklistItemSchema = z.object({

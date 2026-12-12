@@ -3,8 +3,120 @@ import type {
   ChoiceQuestion,
   ScratchpadBlock,
   ScratchpadDocument,
+  ScratchpadPage,
   ScratchpadPendingEdit,
 } from "./schema.ts";
+
+export interface PageOpenActionCounts {
+  openChoices: number;
+  openAnnotations: number;
+  total: number;
+}
+
+export function getPageOpenActionCounts(
+  doc: ScratchpadDocument,
+  page: ScratchpadPage,
+): PageOpenActionCounts {
+  const blocksById = new Map(doc.blocks.map((b) => [b.id, b]));
+  const pageBlockIds = new Set(page.blockIds);
+  let openChoices = 0;
+  for (const id of page.blockIds) {
+    const block = blocksById.get(id);
+    if (block?.type === "choices") {
+      for (const q of block.questions) {
+        if (formatChoicePicks(q).length === 0) {
+          openChoices += 1;
+        }
+      }
+    }
+  }
+  const openAnnotations = doc.annotations.filter(
+    (a) =>
+      !a.resolved &&
+      (pageBlockIds.has(a.blockId) ||
+        (a.blockId === "__canvas__" &&
+          a.anchor?.kind === "rect" &&
+          a.anchor.pageId === page.id)),
+  ).length;
+  return {
+    openChoices,
+    openAnnotations,
+    total: openChoices + openAnnotations,
+  };
+}
+
+export function formatCompactOutline(doc: ScratchpadDocument): string {
+  const blocksById = new Map(doc.blocks.map((b) => [b.id, b]));
+  const pages = doc.pages ?? [];
+
+  const totalCollapsed = doc.blocks.filter((b) => b.collapsed).length;
+  const totalOpenChoices = doc.blocks.reduce((sum, b) => {
+    if (b.type !== "choices") return sum;
+    return (
+      sum + b.questions.filter((q) => formatChoicePicks(q).length === 0).length
+    );
+  }, 0);
+  const totalOpenNotes = doc.annotations.filter((a) => !a.resolved).length;
+
+  const headerParts = [
+    `rev ${doc.revision}`,
+    `${doc.blocks.length} block${doc.blocks.length === 1 ? "" : "s"}`,
+  ];
+  if (pages.length > 0) {
+    headerParts.push(`${pages.length} tab${pages.length === 1 ? "" : "s"}`);
+  }
+  if (totalCollapsed > 0) {
+    headerParts.push(`${totalCollapsed} collapsed`);
+  }
+  if (totalOpenChoices > 0) {
+    headerParts.push(
+      `${totalOpenChoices} open choice${totalOpenChoices === 1 ? "" : "s"}`,
+    );
+  }
+  if (totalOpenNotes > 0) {
+    headerParts.push(
+      `${totalOpenNotes} open note${totalOpenNotes === 1 ? "" : "s"}`,
+    );
+  }
+
+  if (pages.length === 0) {
+    return `Canvas (${headerParts.join(", ")})`;
+  }
+
+  const assignedIds = new Set<string>();
+  const tabSummaries = pages.map((page) => {
+    const existingBlocks = page.blockIds
+      .map((id) => blocksById.get(id))
+      .filter((b): b is ScratchpadBlock => Boolean(b));
+    for (const b of existingBlocks) assignedIds.add(b.id);
+    const collapsed = existingBlocks.filter((b) => b.collapsed).length;
+    const { openChoices, openAnnotations } = getPageOpenActionCounts(doc, page);
+    const parts = [
+      `${existingBlocks.length} block${existingBlocks.length === 1 ? "" : "s"}`,
+    ];
+    if (collapsed > 0) parts.push(`${collapsed} collapsed`);
+    if (openChoices > 0) {
+      parts.push(
+        `${openChoices} open choice${openChoices === 1 ? "" : "s"}`,
+      );
+    }
+    if (openAnnotations > 0) {
+      parts.push(
+        `${openAnnotations} open note${openAnnotations === 1 ? "" : "s"}`,
+      );
+    }
+    return `${page.title} (${parts.join(", ")})`;
+  });
+
+  const unassignedCount = doc.blocks.filter(
+    (b) => !assignedIds.has(b.id),
+  ).length;
+  if (unassignedCount > 0) {
+    tabSummaries.push(`${unassignedCount} unassigned`);
+  }
+
+  return `Canvas (${headerParts.join(", ")}): ${tabSummaries.join(" · ")}`;
+}
 
 export function formatChoicePicks(question: ChoiceQuestion): string[] {
   const labelById = new Map(question.options.map((o) => [o.id, o.label]));
@@ -207,12 +319,28 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
     `# Scratchpad: ${doc.title} (rev ${doc.revision}, ${doc.blocks.length} block(s))`,
   );
   if (doc.subtitle) out.push(doc.subtitle);
+  out.push(formatCompactOutline(doc));
 
   if (doc.pages && doc.pages.length > 0) {
     out.push("");
     out.push(`## Pages (${doc.pages.length})`);
     for (const p of doc.pages) {
-      out.push(`- **${p.title}** (${p.id}): [${p.blockIds.join(", ")}]`);
+      const { openChoices, openAnnotations } = getPageOpenActionCounts(doc, p);
+      const collapsedCount = p.blockIds.filter(
+        (id) => blocksById.get(id)?.collapsed,
+      ).length;
+      const meta: string[] = [];
+      if (collapsedCount > 0) meta.push(`${collapsedCount} collapsed`);
+      if (openChoices > 0) {
+        meta.push(`${openChoices} open choice${openChoices === 1 ? "" : "s"}`);
+      }
+      if (openAnnotations > 0) {
+        meta.push(
+          `${openAnnotations} open note${openAnnotations === 1 ? "" : "s"}`,
+        );
+      }
+      const suffix = meta.length > 0 ? ` — ${meta.join(", ")}` : "";
+      out.push(`- **${p.title}** (${p.id}): [${p.blockIds.join(", ")}]${suffix}`);
     }
   }
 
@@ -239,9 +367,10 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
   out.push("## Blocks");
   for (const block of doc.blocks) {
     const label = blockLabel(block, block.id);
+    const collapsedTag = block.collapsed ? " [collapsed]" : "";
     if (block.type === "checklist") {
       const done = block.items.filter((i) => i.status === "done").length;
-      out.push(`- **${label}**: ${done}/${block.items.length} done`);
+      out.push(`- **${label}**${collapsedTag}: ${done}/${block.items.length} done`);
       for (const item of block.items) {
         out.push(`  - [${item.status}] (${item.id}) ${item.title}`);
       }
@@ -253,13 +382,13 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
       const weights = block.criteria
         .map((c) => `${c.label}=${c.weight}`)
         .join(", ");
-      out.push(`- **${label}**: selected=${picked}; weights: ${weights}`);
+      out.push(`- **${label}**${collapsedTag}: selected=${picked}; weights: ${weights}`);
     } else if (block.type === "choices") {
       const answeredCount = block.questions.filter(
         (q) => formatChoicePicks(q).length > 0,
       ).length;
       out.push(
-        `- **${label}**: ${answeredCount}/${block.questions.length} answered`,
+        `- **${label}**${collapsedTag}: ${answeredCount}/${block.questions.length} answered`,
       );
       for (const q of block.questions) {
         const picks = formatChoicePicks(q);
@@ -275,16 +404,16 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
         })
         .filter((s): s is string => s !== null);
       out.push(
-        `- **${label}**: ${vals.length > 0 ? vals.join(", ") : "no values set"}`,
+        `- **${label}**${collapsedTag}: ${vals.length > 0 ? vals.join(", ") : "no values set"}`,
       );
     } else if (block.type === "board") {
       const colSummary = block.columns
         .map((c) => `${c.title} (${c.cards.length})`)
         .join(" | ");
-      out.push(`- **${label}**: ${colSummary}`);
+      out.push(`- **${label}**${collapsedTag}: ${colSummary}`);
     } else if (block.type === "acceptance") {
       const passed = block.items.filter((i) => i.status === "passed").length;
-      out.push(`- **${label}**: ${passed}/${block.items.length} passed`);
+      out.push(`- **${label}**${collapsedTag}: ${passed}/${block.items.length} passed`);
       for (const item of block.items) {
         out.push(`  - [${item.status}] (${item.id}) ${item.criterion}`);
       }
@@ -293,16 +422,16 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
         ? block.options.find((o) => o.id === block.selectedId)?.label ??
           block.selectedId
         : "none";
-      out.push(`- **${label}**: selected=${picked}`);
+      out.push(`- **${label}**${collapsedTag}: selected=${picked}`);
     } else if (block.type === "html") {
       const stateKeys = block.state ? Object.keys(block.state) : [];
       out.push(
-        `- **${label}**: html${block.fullBleed ? " (fullBleed)" : ""}${
+        `- **${label}**${collapsedTag}: html${block.fullBleed ? " (fullBleed)" : ""}${
           stateKeys.length > 0 ? `; state=${JSON.stringify(block.state)}` : ""
         }`,
       );
     } else {
-      out.push(`- **${label}**`);
+      out.push(`- **${label}**${collapsedTag}`);
     }
   }
 

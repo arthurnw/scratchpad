@@ -7,16 +7,24 @@ description: "Draw and maintain a persistent, interactive Scratchpad canvas (pla
 
 Scratchpad is a persistent interactive workspace decoupled from chat scrollback. Use it when an artifact outgrows a chat message or needs to stay visible and evolve across turns — interactive UI mockups (`html`, `fullBleed: true` on its own sub-tab), architecture diagrams, running task boards/plans, living specs or decision matrices, multi-file code tours, large comparisons, or anything the user will annotate, edit in place, or export.
 
-## Boundary & visual density rules
+## Boundary, lifecycle & visual density rules
 
 - **Inline chat vs. Scratchpad**: prefer normal chat replies or inline UI cards for quick, point-in-time answers that fit comfortably in chat (test runs, build logs, single charts, quick one-off decisions). Use Scratchpad once something is too wide/complex for chat, replaces a browser preview, or will be iterated on across turns. Never duplicate the same artifact in both.
+- **Match the canvas shape to the task**:
+  1. *Focused working note* — 1–2 blocks for co-editing a draft or single diagram (don't invent tabs or KPIs).
+  2. *Living tracker / war-room* — keep `Overview` strictly to current state + active decisions; collapse (`collapsed: true`) or remove settled deep-dives.
+  3. *Synthesis / architecture canvas* — start with a tight 1-page frame and branch into tabs as topics grow, rather than dumping 5 tabs and 10 open questions on rev 1.
+- **Treat Scratchpad as current state, not an append-only log**:
+  - Always set a 1-line `subtitle` stating the current goal or status so reopening a thread immediately orients the reader.
+  - When a decision lands or work finishes, reconcile dependent blocks in the same turn (don't leave merged PRs or settled debates looking active) and either remove or collapse (`collapsible: true, collapsed: true`, supported on any block) superseded deep-dives.
+  - Keep each decision next to its evidence — don't put a question on `Overview` and its table alone on another tab, and avoid scattering `choices` across 3+ tabs.
 - **Show, don't write walls of text**: fit the typed block to the data:
   - **Open decisions / clear choices with options** (yes/no, A/B/C, "Needs you" lists) → `choices` (interactive single/multi-select cards with optional `recommended` badge and custom "Other" input — **never** bury options in a `checklist`, `markdown`, or `table`).
   - **Weighted multi-criteria tradeoff matrices** (criteria sliders + 0–10 numeric scores) → `decision`.
   - **Visual or content design options to compare** → `variants`.
-  - **Work items / plans** → canonical `tasks[]` projected into `checklist`, `board`, or `timeline`.
+  - **Work items / plans** → canonical `tasks[]` projected into `checklist`, `board`, or `timeline` (don't render two projections of the same `tasks[]` back-to-back on the same tab).
   - **KPIs** → `metrics`; **flows** → `diagram`; **comparisons** → `table`; **trends** → `chart`; **verification** → `acceptance`; **multi-file review** → `code_tour`; **before/after visuals** → `compare`; **interactive mockups** → `html`.
-  - Keep `markdown` blocks short (1–4 lines or tight callouts); use a CSS grid in `layout` for compact density, and give a 1–2 sentence verdict in chat without restating the canvas.
+  - Keep `markdown` blocks short (1–4 lines or tight callouts); use `layout` for CSS grid arrangement rather than hiding substantive prose outside addressable blocks (so annotations anchor to blocks), and give a 1–2 sentence verdict in chat without restating the canvas.
 - **Sub-tabs (`pages`)**: once the canvas grows beyond ~5–6 blocks (~2–3 screens) or mixes distinct artifacts (e.g. a plan + a UI mockup), organize it into sub-tabs via `pages: [{ id, title, layout?, blockIds }]` or `pageId` on `scratchpad_upsert_block`.
 
 ## When to use which tool

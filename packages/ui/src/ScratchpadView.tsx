@@ -16,6 +16,7 @@ import {
   formatAnchorLabel,
   formatAnnotationsForChat,
   formatSingleEditForChat,
+  getPageOpenActionCounts,
 } from "@arthurnw/scratchpad-core/format";
 import {
   DEFAULT_PREFS,
@@ -2213,18 +2214,41 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             {hasMultiplePages ? (
               pages.map((p) => {
                 const isActive = !isMyNotesTab && activePage?.id === p.id;
+                const { openChoices, openAnnotations, total } =
+                  getPageOpenActionCounts(doc, p);
+                const tooltipParts: string[] = [];
+                if (openChoices > 0) {
+                  tooltipParts.push(
+                    `${openChoices} unanswered choice${openChoices === 1 ? "" : "s"}`,
+                  );
+                }
+                if (openAnnotations > 0) {
+                  tooltipParts.push(
+                    `${openAnnotations} open note${openAnnotations === 1 ? "" : "s"}`,
+                  );
+                }
                 return (
                   <button
                     key={p.id}
                     type="button"
                     onClick={() => setActiveTab(p.id)}
-                    className={`shrink-0 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                    title={
+                      tooltipParts.length > 0
+                        ? tooltipParts.join(", ")
+                        : undefined
+                    }
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
                       isActive
                         ? "bg-muted text-foreground"
                         : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                     }`}
                   >
-                    {p.title}
+                    <span>{p.title}</span>
+                    {total > 0 && (
+                      <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/15 px-1 text-[10px] font-semibold text-primary">
+                        {total}
+                      </span>
+                    )}
                   </button>
                 );
               })
