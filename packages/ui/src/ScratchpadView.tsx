@@ -141,6 +141,77 @@ function PencilSvg({ className = "size-3.5" }: { className?: string }) {
   );
 }
 
+type CanvasBand =
+  | { kind: "full"; block: ScratchpadBlock; startIdx: number }
+  | {
+      kind: "half";
+      blocks: ScratchpadBlock[];
+      left: ScratchpadBlock[];
+      right: ScratchpadBlock[];
+      startIdx: number;
+      endIdx: number;
+    };
+
+type CanvasDropSlot =
+  | {
+      kind: "band";
+      bandBoundary: number;
+      insertBeforeBlockId: string | null;
+    }
+  | {
+      kind: "column";
+      bandIdx: number;
+      column: "left" | "right";
+      colSlotIdx: number;
+      insertBeforeBlockId: string | null;
+      isEmptyColumn: boolean;
+    };
+
+function groupBlocksIntoBands(blocks: ScratchpadBlock[]): CanvasBand[] {
+  const bands: CanvasBand[] = [];
+  let i = 0;
+  while (i < blocks.length) {
+    if (blocks[i].width !== "half") {
+      bands.push({ kind: "full", block: blocks[i], startIdx: i });
+      i += 1;
+    } else {
+      const startIdx = i;
+      const run: ScratchpadBlock[] = [];
+      while (i < blocks.length && blocks[i].width === "half") {
+        run.push(blocks[i]);
+        i += 1;
+      }
+      const left: ScratchpadBlock[] = [];
+      const right: ScratchpadBlock[] = [];
+      for (const item of run) {
+        if (item.column === "right") {
+          right.push(item);
+        } else {
+          left.push(item);
+        }
+      }
+      bands.push({
+        kind: "half",
+        blocks: run,
+        left,
+        right,
+        startIdx,
+        endIdx: i - 1,
+      });
+    }
+  }
+  return bands;
+}
+
+function DropIndicatorLine() {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none my-1 h-0.5 w-full rounded-full bg-primary shadow-xs"
+    />
+  );
+}
+
 function BlockInsertDivider({
   isOpen,
   onToggle,
@@ -272,10 +343,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
   const addBlockRef = useRef<HTMLDivElement>(null);
   const [openInsertSlot, setOpenInsertSlot] = useState<string | null>(null);
   const [draggingBlockId, setDraggingBlockId] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<{
-    blockId: string;
-    position: "before" | "after";
-  } | null>(null);
+  const [dropSlot, setDropSlot] = useState<CanvasDropSlot | null>(null);
   const [justCreatedBlockId, setJustCreatedBlockId] = useState<string | null>(
     null,
   );
@@ -1577,7 +1645,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       !presentMode &&
       !activeLayout &&
       Boolean(transport.reorderBlocks) &&
-      visibleBlocks.length > 1;
+      (visibleBlocks.length > 1 || block.width === "half");
 
     return (
       <BlockShell
@@ -1599,11 +1667,6 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
         editMode={editMode && !presentMode}
         draggableBlock={canDragBlock}
         isDragging={draggingBlockId === block.id}
-        dropPosition={
-          dropTarget?.blockId === block.id && draggingBlockId !== block.id
-            ? dropTarget.position
-            : null
-        }
         onDragStartBlock={(e) => {
           const target = e.target as HTMLElement | null;
           if (
@@ -1647,45 +1710,9 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
           );
           requestAnimationFrame(() => wrapper.remove());
         }}
-        onDragOverBlock={(e) => {
-          if (!draggingBlockId || draggingBlockId === block.id) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "move";
-          const rect = e.currentTarget.getBoundingClientRect();
-          const position: "before" | "after" =
-            e.clientY < rect.top + rect.height / 2 ? "before" : "after";
-          setDropTarget((cur) =>
-            cur?.blockId === block.id && cur.position === position
-              ? cur
-              : { blockId: block.id, position },
-          );
-        }}
-        onDragLeaveBlock={() => {
-          setDropTarget((cur) => (cur?.blockId === block.id ? null : cur));
-        }}
-        onDropBlock={(e) => {
-          e.preventDefault();
-          const sourceId = draggingBlockId;
-          const target = dropTarget;
-          setDraggingBlockId(null);
-          setDropTarget(null);
-          if (!sourceId || sourceId === block.id) return;
-          const ids = visibleBlocks.map((b) => b.id);
-          const fromIdx = ids.indexOf(sourceId);
-          if (fromIdx < 0) return;
-          ids.splice(fromIdx, 1);
-          const targetIdx = ids.indexOf(block.id);
-          if (targetIdx < 0) return;
-          const insertIdx =
-            target?.blockId === block.id && target.position === "after"
-              ? targetIdx + 1
-              : targetIdx;
-          ids.splice(insertIdx, 0, sourceId);
-          void handleReorderBlocks(ids, activePage?.id);
-        }}
         onDragEndBlock={() => {
           setDraggingBlockId(null);
-          setDropTarget(null);
+          setDropSlot(null);
         }}
         onRenameTitle={
           transport.upsertBlock
@@ -1698,11 +1725,27 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
         }
         onToggleWidth={
           transport.upsertBlock && variant === "card" && !activeLayout
-            ? () =>
+            ? () => {
+                if (block.width === "half") {
+                  void handleUpdateBlock({
+                    ...block,
+                    width: "full",
+                    column: undefined,
+                  });
+                  return;
+                }
+                const idx = visibleBlocks.findIndex((b) => b.id === block.id);
+                const prev = idx > 0 ? visibleBlocks[idx - 1] : null;
+                const defaultCol: "left" | "right" =
+                  prev && prev.width === "half" && prev.column !== "right"
+                    ? "right"
+                    : "left";
                 void handleUpdateBlock({
                   ...block,
-                  width: block.width === "half" ? "full" : "half",
-                })
+                  width: "half",
+                  column: defaultCol,
+                });
+              }
             : undefined
         }
         onRemoveBlock={
@@ -1801,6 +1844,139 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
         })}
       </BlockShell>
     );
+  }
+
+  const canvasBands = groupBlocksIntoBands(visibleBlocks);
+  const draggingBlock = draggingBlockId
+    ? visibleBlocks.find((b) => b.id === draggingBlockId) ?? null
+    : null;
+
+  function computeCanvasDropSlot(
+    clientX: number,
+    clientY: number,
+  ): CanvasDropSlot | null {
+    const container = canvasContentRef.current;
+    if (!container || !draggingBlockId || !draggingBlock) return null;
+    const bandEls = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-scratchpad-band]"),
+    );
+    if (bandEls.length === 0) return null;
+
+    // 1. If dragging a half-width block over a half-width band, target the exact column + vertical slot
+    if (draggingBlock.width === "half") {
+      for (let bandIdx = 0; bandIdx < canvasBands.length; bandIdx += 1) {
+        const band = canvasBands[bandIdx];
+        if (band.kind !== "half") continue;
+        const bandEl = bandEls[bandIdx];
+        if (!bandEl) continue;
+        const bandRect = bandEl.getBoundingClientRect();
+        if (clientY >= bandRect.top && clientY <= bandRect.bottom) {
+          const column: "left" | "right" =
+            clientX < bandRect.left + bandRect.width / 2 ? "left" : "right";
+          const colBlocks = (column === "left" ? band.left : band.right).filter(
+            (b) => b.id !== draggingBlockId,
+          );
+          const nextAfterBandId =
+            visibleBlocks
+              .slice(band.endIdx + 1)
+              .find((b) => b.id !== draggingBlockId)?.id ?? null;
+
+          if (colBlocks.length === 0) {
+            return {
+              kind: "column",
+              bandIdx,
+              column,
+              colSlotIdx: 0,
+              insertBeforeBlockId: nextAfterBandId,
+              isEmptyColumn: true,
+            };
+          }
+
+          let colSlotIdx = colBlocks.length;
+          for (let k = 0; k < colBlocks.length; k += 1) {
+            const bEl = bandEl.querySelector<HTMLElement>(
+              `[data-scratchpad-block="${CSS.escape(colBlocks[k].id)}"]`,
+            );
+            if (!bEl) continue;
+            const r = bEl.getBoundingClientRect();
+            if (clientY < r.top + r.height / 2) {
+              colSlotIdx = k;
+              break;
+            }
+          }
+          const insertBeforeBlockId =
+            colSlotIdx < colBlocks.length
+              ? colBlocks[colSlotIdx].id
+              : nextAfterBandId;
+          return {
+            kind: "column",
+            bandIdx,
+            column,
+            colSlotIdx,
+            insertBeforeBlockId,
+            isEmptyColumn: false,
+          };
+        }
+      }
+    }
+
+    // 2. Otherwise snap to the nearest band boundary (zero dead zones between blocks)
+    let bandBoundary = canvasBands.length;
+    for (let bandIdx = 0; bandIdx < canvasBands.length; bandIdx += 1) {
+      const bandEl = bandEls[bandIdx];
+      if (!bandEl) continue;
+      const r = bandEl.getBoundingClientRect();
+      if (clientY < r.top + r.height / 2) {
+        bandBoundary = bandIdx;
+        break;
+      }
+    }
+    const startSearchIdx =
+      bandBoundary < canvasBands.length
+        ? canvasBands[bandBoundary].startIdx
+        : visibleBlocks.length;
+    const insertBeforeBlockId =
+      visibleBlocks
+        .slice(startSearchIdx)
+        .find((b) => b.id !== draggingBlockId)?.id ?? null;
+
+    return {
+      kind: "band",
+      bandBoundary,
+      insertBeforeBlockId,
+    };
+  }
+
+  async function handleCanvasDrop(slot: CanvasDropSlot) {
+    const sourceId = draggingBlockId;
+    if (!sourceId) return;
+    const sourceBlock = visibleBlocks.find((b) => b.id === sourceId);
+    if (!sourceBlock) return;
+
+    if (
+      slot.kind === "column" &&
+      sourceBlock.width === "half" &&
+      (sourceBlock.column ?? "left") !== slot.column
+    ) {
+      await handleUpdateBlock({ ...sourceBlock, column: slot.column });
+    }
+
+    const currentIds = visibleBlocks.map((b) => b.id);
+    const nextIds = currentIds.filter((id) => id !== sourceId);
+    if (slot.insertBeforeBlockId === null) {
+      nextIds.push(sourceId);
+    } else {
+      const targetIdx = nextIds.indexOf(slot.insertBeforeBlockId);
+      if (targetIdx >= 0) {
+        nextIds.splice(targetIdx, 0, sourceId);
+      } else {
+        nextIds.push(sourceId);
+      }
+    }
+    const orderChanged = nextIds.some((id, i) => id !== currentIds[i]);
+    if (orderChanged) {
+      await handleReorderBlocks(nextIds, activePage?.id);
+    }
   }
 
   const showSidebar =
@@ -2946,14 +3122,37 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
           >
             <div
               ref={canvasContentRef}
+              onDragOver={(e) => {
+                if (!draggingBlockId) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                const next = computeCanvasDropSlot(e.clientX, e.clientY);
+                setDropSlot((cur) =>
+                  JSON.stringify(cur) === JSON.stringify(next) ? cur : next,
+                );
+              }}
+              onDrop={(e) => {
+                if (!draggingBlockId) return;
+                e.preventDefault();
+                const slot =
+                  computeCanvasDropSlot(e.clientX, e.clientY) ?? dropSlot;
+                setDraggingBlockId(null);
+                setDropSlot(null);
+                if (slot) void handleCanvasDrop(slot);
+              }}
               className={
                 presentMode
-                  ? "relative mx-auto grid max-w-3xl grid-cols-1 gap-x-4 gap-y-5 px-8 py-8 sm:grid-cols-2"
-                  : "relative mx-auto grid max-w-4xl grid-cols-1 gap-x-3 gap-y-1.5 px-5 py-3 sm:grid-cols-2"
+                  ? "relative mx-auto max-w-3xl space-y-5 px-8 py-8"
+                  : "relative mx-auto max-w-4xl space-y-1.5 px-5 py-3"
               }
             >
-            {!presentMode && transport.upsertBlock && visibleBlocks.length > 0 && (
-              <div className="sm:col-span-2">
+            {dropSlot?.kind === "band" && dropSlot.bandBoundary === 0 && (
+              <DropIndicatorLine />
+            )}
+            {!presentMode &&
+              !draggingBlockId &&
+              transport.upsertBlock &&
+              visibleBlocks.length > 0 && (
                 <BlockInsertDivider
                   isOpen={openInsertSlot === "__start__"}
                   onToggle={() =>
@@ -2969,40 +3168,123 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                     })
                   }
                 />
-              </div>
-            )}
-            {visibleBlocks.map((block, idx) => (
-              <div
-                key={block.id}
-                className={`space-y-1 ${
-                  block.width === "half" ? "sm:col-span-1" : "sm:col-span-2"
-                }`}
-              >
-                {renderMountedBlock(block, "card")}
-                {!presentMode &&
-                  transport.upsertBlock &&
-                  idx < visibleBlocks.length - 1 && (
-                    <BlockInsertDivider
-                      isOpen={openInsertSlot === block.id}
-                      onToggle={() =>
-                        setOpenInsertSlot((cur) =>
-                          cur === block.id ? null : block.id,
-                        )
-                      }
-                      onClose={() => setOpenInsertSlot(null)}
-                      onInsert={(type) =>
-                        void handleInsertBlock(type, {
-                          pageId: activePage?.id,
-                          afterBlockId: block.id,
-                        })
-                      }
-                    />
+              )}
+
+            {canvasBands.map((band, bandIdx) => {
+              const lastBlockIdInBand =
+                band.kind === "full"
+                  ? band.block.id
+                  : band.blocks[band.blocks.length - 1].id;
+              const showBandDropAfter =
+                dropSlot?.kind === "band" &&
+                dropSlot.bandBoundary === bandIdx + 1;
+
+              return (
+                <div
+                  key={
+                    band.kind === "full"
+                      ? band.block.id
+                      : `band_${band.blocks[0].id}`
+                  }
+                  className="space-y-1"
+                >
+                  {band.kind === "full" ? (
+                    <div data-scratchpad-band={bandIdx}>
+                      {renderMountedBlock(band.block, "card")}
+                    </div>
+                  ) : (
+                    <div
+                      data-scratchpad-band={bandIdx}
+                      className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+                    >
+                      {(["left", "right"] as const).map((col) => {
+                        const colBlocks =
+                          col === "left" ? band.left : band.right;
+                        const visibleColBlocks = colBlocks.filter(
+                          (b) => b.id !== draggingBlockId,
+                        );
+                        const isColTarget =
+                          dropSlot?.kind === "column" &&
+                          dropSlot.bandIdx === bandIdx &&
+                          dropSlot.column === col;
+
+                        return (
+                          <div
+                            key={col}
+                            className={`flex min-h-12 flex-col gap-2 rounded-lg transition-colors ${
+                              isColTarget && dropSlot.isEmptyColumn
+                                ? "border-2 border-dashed border-primary/50 bg-primary/5 p-2"
+                                : draggingBlock?.width === "half" &&
+                                    visibleColBlocks.length === 0
+                                  ? "border border-dashed border-border/70 bg-muted/15 p-2"
+                                  : ""
+                            }`}
+                          >
+                            {isColTarget &&
+                              !dropSlot.isEmptyColumn &&
+                              dropSlot.colSlotIdx === 0 && (
+                                <DropIndicatorLine />
+                              )}
+                            {colBlocks.map((b) => {
+                              const nonDraggedIdx = visibleColBlocks.findIndex(
+                                (vb) => vb.id === b.id,
+                              );
+                              const showAfterThis =
+                                isColTarget &&
+                                !dropSlot.isEmptyColumn &&
+                                nonDraggedIdx >= 0 &&
+                                dropSlot.colSlotIdx === nonDraggedIdx + 1;
+                              return (
+                                <div key={b.id} className="space-y-1">
+                                  {renderMountedBlock(b, "card")}
+                                  {showAfterThis && <DropIndicatorLine />}
+                                </div>
+                              );
+                            })}
+                            {visibleColBlocks.length === 0 &&
+                              draggingBlock?.width === "half" && (
+                                <div className="flex flex-1 items-center justify-center py-4 text-[11px] text-muted-foreground">
+                                  {isColTarget
+                                    ? "Drop in this column"
+                                    : "Empty column"}
+                                </div>
+                              )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   )}
-              </div>
-            ))}
+
+                  {showBandDropAfter && <DropIndicatorLine />}
+
+                  {!presentMode &&
+                    !draggingBlockId &&
+                    transport.upsertBlock &&
+                    bandIdx < canvasBands.length - 1 && (
+                      <BlockInsertDivider
+                        isOpen={openInsertSlot === lastBlockIdInBand}
+                        onToggle={() =>
+                          setOpenInsertSlot((cur) =>
+                            cur === lastBlockIdInBand
+                              ? null
+                              : lastBlockIdInBand,
+                          )
+                        }
+                        onClose={() => setOpenInsertSlot(null)}
+                        onInsert={(type) =>
+                          void handleInsertBlock(type, {
+                            pageId: activePage?.id,
+                            afterBlockId: lastBlockIdInBand,
+                          })
+                        }
+                      />
+                    )}
+                </div>
+              );
+            })}
 
             {!presentMode && transport.upsertBlock && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs text-muted-foreground sm:col-span-2">
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs text-muted-foreground">
                 <span className="text-[11px]">Add block:</span>
                 {USER_CREATABLE_BLOCKS.map((tpl) => (
                   <Button
@@ -3025,7 +3307,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             )}
 
             {annotationMode === "inline" && hasVisibleOrphans && (
-              <section className="overflow-hidden rounded-lg border border-dashed border-border bg-muted/20 sm:col-span-2">
+              <section className="overflow-hidden rounded-lg border border-dashed border-border bg-muted/20">
                 <div className="border-b border-border/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
                   Notes from removed blocks
                 </div>

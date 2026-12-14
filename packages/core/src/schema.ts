@@ -32,6 +32,7 @@ const BaseBlockFields = {
   collapsible: z.boolean().optional(),
   collapsed: z.boolean().optional(),
   width: z.enum(["full", "half"]).optional(),
+  column: z.enum(["left", "right"]).optional(),
 };
 
 export const MarkdownBlockSchema = z.object({

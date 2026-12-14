@@ -65,11 +65,7 @@ interface BlockShellProps {
   /** Drag-to-reorder support */
   draggableBlock?: boolean;
   isDragging?: boolean;
-  dropPosition?: "before" | "after" | null;
   onDragStartBlock?: (e: React.DragEvent<HTMLElement>) => void;
-  onDragOverBlock?: (e: React.DragEvent<HTMLElement>) => void;
-  onDragLeaveBlock?: () => void;
-  onDropBlock?: (e: React.DragEvent<HTMLElement>) => void;
   onDragEndBlock?: () => void;
   children: ReactNode;
 }
@@ -92,31 +88,7 @@ function DragGripSvg({ className = "size-3.5" }: { className?: string }) {
   );
 }
 
-function WidthToggleSvg({
-  isHalf,
-  className = "size-3.5",
-}: {
-  isHalf: boolean;
-  className?: string;
-}) {
-  if (isHalf) {
-    // Show full-width icon (click to expand to full width)
-    return (
-      <svg
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className={className}
-        aria-hidden="true"
-      >
-        <rect x="2" y="3" width="12" height="10" rx="1.5" />
-      </svg>
-    );
-  }
-  // Show split 2-column icon (click to shrink to half width)
+function WidthToggleSvg({ className = "size-3.5" }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 16 16"
@@ -161,11 +133,7 @@ export function BlockShell({
   onRemoveBlock,
   draggableBlock = false,
   isDragging = false,
-  dropPosition = null,
   onDragStartBlock,
-  onDragOverBlock,
-  onDragLeaveBlock,
-  onDropBlock,
   onDragEndBlock,
   children,
 }: BlockShellProps) {
@@ -503,9 +471,6 @@ export function BlockShell({
       data-collapsed={collapsed ? "true" : undefined}
       draggable={draggableBlock}
       onDragStart={draggableBlock ? onDragStartBlock : undefined}
-      onDragOver={draggableBlock ? onDragOverBlock : undefined}
-      onDragLeave={draggableBlock ? onDragLeaveBlock : undefined}
-      onDrop={draggableBlock ? onDropBlock : undefined}
       onDragEnd={draggableBlock ? onDragEndBlock : undefined}
       className={`group/block relative rounded-lg border border-border bg-card text-card-foreground shadow-2xs transition-all duration-150 ${
         justUpdated ? "scratchpad-block-updated" : ""
@@ -515,18 +480,6 @@ export function BlockShell({
           : ""
       }`}
     >
-      {dropPosition === "before" && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-2 inset-x-1 z-20 h-0.5 rounded-full bg-primary shadow-xs"
-        />
-      )}
-      {dropPosition === "after" && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-2 inset-x-1 z-20 h-0.5 rounded-full bg-primary shadow-xs"
-        />
-      )}
       <div
         className={`flex items-center justify-between gap-2 bg-muted/20 px-3 py-1.5 ${
           collapsed
@@ -585,6 +538,7 @@ export function BlockShell({
             <button
               type="button"
               onClick={onToggleWidth}
+              aria-pressed={block.width === "half"}
               title={
                 block.width === "half"
                   ? "Switch to full width"
@@ -595,19 +549,13 @@ export function BlockShell({
                   ? "Switch to full width"
                   : "Switch to half width"
               }
-              className={`inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] transition-colors ${
+              className={`inline-flex size-6 items-center justify-center rounded transition-colors ${
                 block.width === "half"
-                  ? "bg-primary/10 text-primary hover:bg-primary/15"
+                  ? "bg-primary/15 text-primary hover:bg-primary/20"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
               }`}
             >
-              <WidthToggleSvg
-                isHalf={block.width === "half"}
-                className="size-3.5"
-              />
-              <span className="hidden sm:inline">
-                {block.width === "half" ? "Half" : "Full"}
-              </span>
+              <WidthToggleSvg className="size-3.5" />
             </button>
           )}
           {editMode && onRemoveBlock && (
