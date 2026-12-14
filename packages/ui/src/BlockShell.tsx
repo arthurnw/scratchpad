@@ -57,6 +57,9 @@ interface BlockShellProps {
   draftRect?: DraftRectPreview | null;
   /** Hide spatial rect overlays (e.g. in present mode) */
   hideRectOverlays?: boolean;
+  /** When true and onRenameTitle is set, clicking the title edits it inline */
+  editMode?: boolean;
+  onRenameTitle?: (title: string) => void;
   children: ReactNode;
 }
 
@@ -81,12 +84,16 @@ export function BlockShell({
   rectBadgeLabels,
   draftRect,
   hideRectOverlays = false,
+  editMode = false,
+  onRenameTitle,
   children,
 }: BlockShellProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [popoverPos, setPopoverPos] = useState<{ left: number; top: number } | null>(
     null,
   );
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(block.title ?? "");
   const isCollapsible = Boolean(block.collapsible || block.collapsed);
   const [collapsed, setCollapsed] = useState(Boolean(block.collapsed));
   const badgeRef = useRef<HTMLButtonElement>(null);
@@ -95,6 +102,70 @@ export function BlockShell({
   useEffect(() => {
     setCollapsed(Boolean(block.collapsed));
   }, [block.collapsed]);
+
+  useEffect(() => {
+    setTitleDraft(block.title ?? "");
+  }, [block.title]);
+
+  useEffect(() => {
+    if (!editMode) setEditingTitle(false);
+  }, [editMode]);
+
+  function commitTitle() {
+    setEditingTitle(false);
+    const trimmed = titleDraft.trim();
+    if (onRenameTitle && trimmed !== (block.title ?? "")) {
+      onRenameTitle(trimmed);
+    }
+  }
+
+  function renderEditableTitle() {
+    if (editMode && onRenameTitle && editingTitle) {
+      return (
+        <input
+          autoFocus
+          value={titleDraft}
+          placeholder={block.type}
+          onChange={(e) => setTitleDraft(e.target.value)}
+          onBlur={commitTitle}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitTitle();
+            } else if (e.key === "Escape") {
+              setTitleDraft(block.title ?? "");
+              setEditingTitle(false);
+            }
+          }}
+          className="h-5 min-w-[120px] rounded border border-primary/50 bg-background px-1.5 text-xs font-semibold text-foreground focus:outline-none"
+        />
+      );
+    }
+
+    if (editMode && onRenameTitle) {
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            setTitleDraft(block.title ?? "");
+            setEditingTitle(true);
+          }}
+          title="Click to rename block"
+          className="truncate rounded px-1 -mx-1 text-left text-xs font-semibold text-foreground transition-colors hover:bg-muted/70"
+        >
+          {block.title ? (
+            block.title
+          ) : (
+            <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              {block.type}
+            </span>
+          )}
+        </button>
+      );
+    }
+
+    return null;
+  }
 
   const unresolvedCount = annotations.filter((a) => !a.resolved).length;
   const scopeLabel = blockLabel(block, block.id);
@@ -233,7 +304,9 @@ export function BlockShell({
         {showTopRow && (
           <div className="mb-1 flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
-              {isCollapsible ? (
+              {editMode && onRenameTitle ? (
+                renderEditableTitle()
+              ) : isCollapsible ? (
                 <button
                   type="button"
                   onClick={() => setCollapsed((v) => !v)}
@@ -359,7 +432,9 @@ export function BlockShell({
         }`}
       >
         <div className="flex min-w-0 items-center gap-1.5">
-          {isCollapsible ? (
+          {editMode && onRenameTitle ? (
+            renderEditableTitle()
+          ) : isCollapsible ? (
             <button
               type="button"
               onClick={() => setCollapsed((v) => !v)}

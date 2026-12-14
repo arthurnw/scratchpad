@@ -240,6 +240,44 @@ describe("Scratchpad HTTP REST API", () => {
       assert.equal(bGet.status, 200);
       assert.equal((await bGet.json()).content, "Hello");
 
+      // User-sourced block insert and delete record pending edits
+      const bUserPut = await app.request(
+        "/api/doc/s1/blocks/cl_user?source=user",
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "checklist",
+            title: "My Checklist",
+            items: [],
+          }),
+        },
+      );
+      assert.equal(bUserPut.status, 200);
+      const userPutDoc = await bUserPut.json();
+      assert.equal(userPutDoc.userMutatedSinceAgentRead, true);
+      assert.ok(
+        userPutDoc.pendingEdits.some((e: { summary: string }) =>
+          e.summary.includes('Added checklist block "My Checklist"'),
+        ),
+      );
+
+      const bUserDel = await app.request(
+        "/api/doc/s1/blocks/cl_user?source=user",
+        { method: "DELETE" },
+      );
+      assert.equal(bUserDel.status, 200);
+      const userDelDoc = await bUserDel.json();
+      assert.equal(
+        userDelDoc.blocks.some((b: { id: string }) => b.id === "cl_user"),
+        false,
+      );
+      assert.ok(
+        userDelDoc.pendingEdits.some((e: { summary: string }) =>
+          e.summary.includes('Removed checklist block "My Checklist"'),
+        ),
+      );
+
       // Task add + patch + filter
       const tAdd = await app.request("/api/doc/s1/tasks", {
         method: "POST",

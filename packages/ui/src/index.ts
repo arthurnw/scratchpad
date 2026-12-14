@@ -22,3 +22,9 @@ export {
   type ScratchpadFontPrefs,
 } from "./fonts.ts";
 export { sanitizeMarkdownHtml, sanitizeSvg } from "./sanitize.ts";
+export {
+  USER_CREATABLE_BLOCKS,
+  createStarterBlock,
+  type UserCreatableBlockTemplate,
+  type UserCreatableBlockType,
+} from "./blockTemplates.ts";

@@ -36,6 +36,25 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
 function createHttpTransport(): ScratchpadTransport {
   return {
     get: (id) => apiJson(`/api/doc/${encodeURIComponent(id)}`),
+    upsertBlock: (id, input) => {
+      const qs = new URLSearchParams({ source: "user" });
+      if (input.pageId) qs.set("pageId", input.pageId);
+      if (input.pageTitle) qs.set("pageTitle", input.pageTitle);
+      if (input.afterBlockId) qs.set("afterBlockId", input.afterBlockId);
+      if (input.position) qs.set("position", input.position);
+      return apiJson(
+        `/api/doc/${encodeURIComponent(id)}/blocks/${encodeURIComponent(input.block.id)}?${qs.toString()}`,
+        {
+          method: "PUT",
+          body: JSON.stringify(input.block),
+        },
+      );
+    },
+    removeBlock: (id, blockId) =>
+      apiJson(
+        `/api/doc/${encodeURIComponent(id)}/blocks/${encodeURIComponent(blockId)}?source=user`,
+        { method: "DELETE" },
+      ),
     toggleChecklistItem: (id, blockId, itemId, status) =>
       apiJson(`/api/doc/${encodeURIComponent(id)}/checklist/toggle`, {
         method: "POST",

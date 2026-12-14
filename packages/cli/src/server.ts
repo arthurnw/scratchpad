@@ -573,16 +573,32 @@ export function createHttpApp(
     const block = ScratchpadBlockSchema.parse({ ...raw, id: blockId });
     const pageId = c.req.query("pageId") || undefined;
     const pageTitle = c.req.query("pageTitle") || undefined;
-    const doc = ctx.store.upsertBlock(id, { block, pageId, pageTitle });
-    emit(id, doc.revision, "agent", false);
+    const afterBlockId = c.req.query("afterBlockId") || undefined;
+    const positionParam = c.req.query("position");
+    const position =
+      positionParam === "start" || positionParam === "end"
+        ? positionParam
+        : undefined;
+    const source = c.req.query("source") === "user" ? "user" : "agent";
+    const doc = ctx.store.upsertBlock(
+      id,
+      { block, pageId, pageTitle, afterBlockId, position },
+      source === "agent",
+    );
+    emit(id, doc.revision, source, false);
     return c.json(doc);
   });
 
   app.delete("/api/doc/:id/blocks/:blockId", (c) => {
     const id = c.req.param("id");
-    const doc = ctx.store.removeBlock(id, c.req.param("blockId"));
+    const source = c.req.query("source") === "user" ? "user" : "agent";
+    const doc = ctx.store.removeBlock(
+      id,
+      c.req.param("blockId"),
+      source === "agent",
+    );
     if (!doc) return c.text("Scratchpad not found", 404);
-    emit(id, doc.revision, "agent", false);
+    emit(id, doc.revision, source, false);
     return c.json(doc);
   });
 

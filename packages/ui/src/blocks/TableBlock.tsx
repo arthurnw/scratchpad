@@ -57,6 +57,10 @@ interface TableBlockProps {
   onEditRows?: (
     action: { kind: "add" } | { kind: "remove"; rowIndex: number },
   ) => void;
+  onUpdateColumns?: (
+    columns: TableBlockData["columns"],
+    rows: TableBlockData["rows"],
+  ) => void;
   onAnnotate: (anchor: AnnotationAnchor) => void;
 }
 
@@ -65,6 +69,7 @@ export function TableBlock({
   editMode = false,
   onEditCell,
   onEditRows,
+  onUpdateColumns,
   onAnnotate,
 }: TableBlockProps) {
   const annotationUi = useAnnotationUi();
@@ -75,6 +80,10 @@ export function TableBlock({
     rowIndex: number;
     colKey: string;
     value: string;
+  } | null>(null);
+  const [editingCol, setEditingCol] = useState<{
+    key: string;
+    label: string;
   } | null>(null);
 
   const searchable = block.searchable ?? block.rows.length > 8;
@@ -141,36 +150,104 @@ export function TableBlock({
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr className="border-b border-border/60 bg-muted/40">
-              {block.columns.map((col) => (
-                <th
-                  key={col.key}
-                  className={`px-2.5 py-1.5 font-medium text-muted-foreground ${
-                    col.align === "right"
-                      ? "text-right"
-                      : col.align === "center"
-                        ? "text-center"
-                        : "text-left"
-                  }`}
-                >
-                  {sortable ? (
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-1 hover:text-foreground"
-                      onClick={() => toggleSort(col.key)}
-                    >
-                      <span>{col.label}</span>
-                      {sortKey === col.key && (
-                        <Icon
-                          name={sortDir === "asc" ? "ArrowUp" : "ArrowDown"}
-                          className="size-3"
-                        />
-                      )}
-                    </button>
-                  ) : (
-                    col.label
-                  )}
-                </th>
-              ))}
+              {block.columns.map((col) => {
+                const isEditingHeader =
+                  editMode && onUpdateColumns && editingCol?.key === col.key;
+                return (
+                  <th
+                    key={col.key}
+                    className={`group/col px-2.5 py-1.5 font-medium text-muted-foreground ${
+                      col.align === "right"
+                        ? "text-right"
+                        : col.align === "center"
+                          ? "text-center"
+                          : "text-left"
+                    }`}
+                  >
+                    {isEditingHeader ? (
+                      <input
+                        autoFocus
+                        value={editingCol.label}
+                        onChange={(e) =>
+                          setEditingCol({ ...editingCol, label: e.target.value })
+                        }
+                        onBlur={() => {
+                          const nextLabel = editingCol.label.trim();
+                          if (nextLabel && nextLabel !== col.label) {
+                            onUpdateColumns(
+                              block.columns.map((c) =>
+                                c.key === col.key
+                                  ? { ...c, label: nextLabel }
+                                  : c,
+                              ),
+                              block.rows,
+                            );
+                          }
+                          setEditingCol(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.currentTarget.blur();
+                          } else if (e.key === "Escape") {
+                            setEditingCol(null);
+                          }
+                        }}
+                        className="w-full min-w-[70px] rounded border border-primary/50 bg-background px-1 py-0.5 text-xs font-medium text-foreground focus:outline-none"
+                      />
+                    ) : editMode && onUpdateColumns ? (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          title="Click to rename column"
+                          onClick={() =>
+                            setEditingCol({ key: col.key, label: col.label })
+                          }
+                          className="rounded px-1 -mx-1 hover:bg-muted hover:text-foreground"
+                        >
+                          {col.label}
+                        </button>
+                        {block.columns.length > 1 && (
+                          <button
+                            type="button"
+                            aria-label={`Remove column ${col.label}`}
+                            title={`Remove column ${col.label}`}
+                            onClick={() => {
+                              const nextCols = block.columns.filter(
+                                (c) => c.key !== col.key,
+                              );
+                              const nextRows = block.rows.map((r) => {
+                                const copy = { ...r };
+                                delete copy[col.key];
+                                return copy;
+                              });
+                              onUpdateColumns(nextCols, nextRows);
+                            }}
+                            className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/col:opacity-100"
+                          >
+                            <Icon name="X" className="size-2.5" />
+                          </button>
+                        )}
+                      </div>
+                    ) : sortable ? (
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 hover:text-foreground"
+                        onClick={() => toggleSort(col.key)}
+                      >
+                        <span>{col.label}</span>
+                        {sortKey === col.key && (
+                          <Icon
+                            name={sortDir === "asc" ? "ArrowUp" : "ArrowDown"}
+                            className="size-3"
+                          />
+                        )}
+                      </button>
+                    ) : (
+                      col.label
+                    )}
+                  </th>
+                );
+              })}
               <th className="w-8 px-1" />
             </tr>
           </thead>
@@ -365,18 +442,43 @@ export function TableBlock({
         </table>
       </div>
 
-      {editMode && onEditRows && (
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
-            onClick={() => onEditRows({ kind: "add" })}
-          >
-            <Icon name="Plus" className="size-3" />
-            Add row
-          </Button>
+      {editMode && (onEditRows || onUpdateColumns) && (
+        <div className="flex justify-end gap-1.5">
+          {onUpdateColumns && block.columns.length < 30 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                let n = block.columns.length + 1;
+                const existingKeys = new Set(block.columns.map((c) => c.key));
+                while (existingKeys.has(`col_${n}`)) n += 1;
+                const key = `col_${n}`;
+                const nextCols = [
+                  ...block.columns,
+                  { key, label: `Column ${n}` },
+                ];
+                const nextRows = block.rows.map((r) => ({ ...r, [key]: "" }));
+                onUpdateColumns(nextCols, nextRows);
+              }}
+            >
+              <Icon name="Plus" className="size-3" />
+              Add column
+            </Button>
+          )}
+          {onEditRows && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+              onClick={() => onEditRows({ kind: "add" })}
+            >
+              <Icon name="Plus" className="size-3" />
+              Add row
+            </Button>
+          )}
         </div>
       )}
     </div>

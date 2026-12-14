@@ -10,6 +10,7 @@ import type {
   ChecklistStatus,
   ChoiceUpdatePatch,
   InputValue,
+  ScratchpadBlock,
   ScratchpadDocument,
   ScratchpadPrefs,
   ScratchpadPrefsPatch,
@@ -37,6 +38,20 @@ export type TableRowsAction =
 
 export interface ScratchpadTransport {
   get(sessionId: string): Promise<ScratchpadDocument | null>;
+  upsertBlock?(
+    sessionId: string,
+    input: {
+      block: ScratchpadBlock;
+      pageId?: string;
+      pageTitle?: string;
+      afterBlockId?: string;
+      position?: "start" | "end";
+    },
+  ): Promise<ScratchpadDocument>;
+  removeBlock?(
+    sessionId: string,
+    blockId: string,
+  ): Promise<ScratchpadDocument | null>;
   toggleChecklistItem(
     sessionId: string,
     blockId: string,

@@ -23,6 +23,7 @@ interface SelectionPopup {
 interface MarkdownBlockProps {
   block: MarkdownBlockData;
   editMode?: boolean;
+  autoFocus?: boolean;
   onSaveContent?: (content: string) => void;
   onAnnotate: (
     anchor: AnnotationAnchor,
@@ -33,6 +34,7 @@ interface MarkdownBlockProps {
 export function MarkdownBlock({
   block,
   editMode = false,
+  autoFocus = false,
   onSaveContent,
   onAnnotate,
 }: MarkdownBlockProps) {
@@ -43,6 +45,10 @@ export function MarkdownBlock({
   );
   const [draft, setDraft] = useState(block.content);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setDraft(block.content);
+  }, [block.content]);
 
   useEffect(() => {
     if (!selectionPopup) return;
@@ -74,8 +80,10 @@ export function MarkdownBlock({
     return (
       <div className="space-y-1.5">
         <textarea
+          autoFocus={autoFocus}
           rows={Math.max(3, Math.min(12, draft.split("\n").length + 1))}
           value={draft}
+          placeholder="Write markdown…"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
@@ -182,7 +190,13 @@ export function MarkdownBlock({
           Add note
         </button>
       )}
-      <Markdown content={block.content} />
+      {block.content.trim().length > 0 ? (
+        <Markdown content={block.content} />
+      ) : (
+        <p className="py-0.5 text-xs italic text-muted-foreground">
+          Empty markdown block.
+        </p>
+      )}
     </div>
   );
 }

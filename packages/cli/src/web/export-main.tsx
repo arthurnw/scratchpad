@@ -119,6 +119,42 @@ function createInMemoryTransport(
 
   return {
     get: async () => structuredClone(doc),
+    upsertBlock: async (_id, input) => {
+      const idx = doc.blocks.findIndex((b) => b.id === input.block.id);
+      if (idx >= 0) {
+        doc.blocks[idx] = structuredClone(input.block);
+      } else if (input.afterBlockId) {
+        const afterIdx = doc.blocks.findIndex((b) => b.id === input.afterBlockId);
+        if (afterIdx >= 0) {
+          doc.blocks.splice(afterIdx + 1, 0, structuredClone(input.block));
+        } else {
+          doc.blocks.push(structuredClone(input.block));
+        }
+      } else if (input.position === "start") {
+        doc.blocks.unshift(structuredClone(input.block));
+      } else {
+        doc.blocks.push(structuredClone(input.block));
+      }
+      if (input.pageId && doc.pages) {
+        const page = doc.pages.find((p) => p.id === input.pageId);
+        if (page && !page.blockIds.includes(input.block.id)) {
+          page.blockIds.push(input.block.id);
+        }
+      }
+      return touch();
+    },
+    removeBlock: async (_id, blockId) => {
+      doc.blocks = doc.blocks.filter((b) => b.id !== blockId);
+      if (doc.pages) {
+        doc.pages = doc.pages
+          .map((p) => ({
+            ...p,
+            blockIds: p.blockIds.filter((id) => id !== blockId),
+          }))
+          .filter((p) => p.blockIds.length > 0 || (p.layout && p.layout.trim().length > 0));
+      }
+      return touch();
+    },
     toggleChecklistItem: async (_id, blockId, itemId, status) => {
       doc.blocks = doc.blocks.map((b) =>
         b.id === blockId && b.type === "checklist"

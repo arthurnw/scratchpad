@@ -7,12 +7,14 @@ export function BlockMenuButton({
   block,
   themeVars,
   onExportBlock,
+  onRemoveBlock,
   onCopyText,
   onToastSuccess,
 }: {
   block: ScratchpadBlock;
   themeVars: Record<string, string>;
   onExportBlock?: () => void;
+  onRemoveBlock?: () => void;
   onCopyText: (text: string) => Promise<boolean>;
   onToastSuccess: (msg: string) => void;
 }) {
@@ -111,6 +113,22 @@ export function BlockMenuButton({
               <Icon name="Copy" className="size-3.5 shrink-0" />
               <span>{copyableSource.label}</span>
             </button>
+          )}
+          {onRemoveBlock && (
+            <>
+              <div className="my-1 h-px bg-border/60" />
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onRemoveBlock();
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-destructive/80 transition-colors hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Icon name="Trash2" className="size-3.5 shrink-0" />
+                <span>Delete block</span>
+              </button>
+            </>
           )}
         </div>
       )}

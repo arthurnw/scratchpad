@@ -900,4 +900,87 @@ describe("ScratchpadStore", () => {
     );
     assert.equal(afterTaskToggle.tasks[0]?.status, "done");
   });
+
+  it("tracks user-initiated block inserts, updates, page positioning, and removals", () => {
+    const store = createStore();
+
+    // User creates a checklist on a brand-new empty session
+    const created = store.upsertBlock(
+      "thr_user_blocks",
+      {
+        block: {
+          id: "checklist_1",
+          type: "checklist",
+          title: "Launch checklist",
+          items: [],
+        },
+      },
+      false,
+    );
+    assert.equal(created.blocks.length, 1);
+    assert.equal(created.userMutatedSinceAgentRead, true);
+    assert.equal(created.lastAgentReadRevision, 0);
+    assert.equal(created.pendingEdits.length, 1);
+    assert.ok(
+      created.pendingEdits[0].summary.includes('Added checklist block "Launch checklist"'),
+    );
+
+    // User renames the block; repeated updates coalesce by block id
+    const renamed1 = store.upsertBlock(
+      "thr_user_blocks",
+      {
+        block: {
+          id: "checklist_1",
+          type: "checklist",
+          title: "Pre-flight",
+          items: [],
+        },
+      },
+      false,
+    );
+    const renamed2 = store.upsertBlock(
+      "thr_user_blocks",
+      {
+        block: {
+          id: "checklist_1",
+          type: "checklist",
+          title: "Release checklist",
+          items: [],
+        },
+      },
+      false,
+    );
+    assert.equal(renamed1.pendingEdits.length, 2);
+    assert.equal(renamed2.pendingEdits.length, 2);
+    assert.ok(
+      renamed2.pendingEdits[1].summary.includes('Updated checklist block "Release checklist"'),
+    );
+
+    // User inserts a markdown block at the start of a specific tab
+    const withPage = store.upsertBlock(
+      "thr_user_blocks",
+      {
+        block: {
+          id: "md_1",
+          type: "markdown",
+          title: "Notes",
+          content: "Hello",
+        },
+        pageId: "overview",
+        position: "start",
+      },
+      false,
+    );
+    assert.deepEqual(withPage.pages?.[0].blockIds, ["md_1", "checklist_1"]);
+
+    // User removes the markdown block
+    const removed = store.removeBlock("thr_user_blocks", "md_1", false)!;
+    assert.equal(removed.blocks.length, 1);
+    assert.equal(removed.userMutatedSinceAgentRead, true);
+    assert.ok(
+      removed.pendingEdits.some((e) =>
+        e.summary.includes('Removed markdown block "Notes"'),
+      ),
+    );
+  });
 });

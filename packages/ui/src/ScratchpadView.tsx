@@ -37,6 +37,11 @@ import { AnnotationUiProvider, anchorKey } from "./AnchorNotePin.tsx";
 import { BlockMenuButton } from "./BlockMenuButton.tsx";
 import { BlockShell, type AnnotationDisplayMode } from "./BlockShell";
 import {
+  USER_CREATABLE_BLOCKS,
+  createStarterBlock,
+  type UserCreatableBlockType,
+} from "./blockTemplates.ts";
+import {
   STATUS_IDS,
   projectBlockWithTasks,
 } from "./taskProjection.ts";
@@ -197,6 +202,11 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsRef = useRef<HTMLDivElement>(null);
+  const [addBlockOpen, setAddBlockOpen] = useState(false);
+  const addBlockRef = useRef<HTMLDivElement>(null);
+  const [justCreatedBlockId, setJustCreatedBlockId] = useState<string | null>(
+    null,
+  );
 
   const [doc, setDoc] = useState<ScratchpadDocument | null>(null);
   const [loading, setLoading] = useState(true);
@@ -367,6 +377,37 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [settingsOpen]);
+
+  useEffect(() => {
+    if (!addBlockOpen) return;
+    function onPointerDown(e: MouseEvent) {
+      if (
+        addBlockRef.current &&
+        !addBlockRef.current.contains(e.target as Node)
+      ) {
+        setAddBlockOpen(false);
+      }
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setAddBlockOpen(false);
+    }
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [addBlockOpen]);
+
+  useEffect(() => {
+    if (!justCreatedBlockId) return;
+    const el = document.querySelector<HTMLElement>(
+      `[data-scratchpad-block="${CSS.escape(justCreatedBlockId)}"]`,
+    );
+    el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const timer = setTimeout(() => setJustCreatedBlockId(null), 600);
+    return () => clearTimeout(timer);
+  }, [justCreatedBlockId]);
 
   function selectTheme(next: ScratchpadThemeId) {
     setThemeId(next);
@@ -590,6 +631,52 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       void maybeAutoNotifyEdit(next);
     } catch (error) {
       onToastError("Could not update table rows", error);
+    }
+  }
+
+  async function handleInsertBlock(
+    type: UserCreatableBlockType,
+    pageId?: string,
+  ) {
+    if (!transport.upsertBlock) return;
+    try {
+      const block = createStarterBlock(type);
+      const next = await transport.upsertBlock(threadId, {
+        block,
+        ...(pageId ? { pageId } : {}),
+      });
+      setDoc(next);
+      setAddBlockOpen(false);
+      setPresentMode(false);
+      exitAreaAnnotateMode();
+      setEditMode(true);
+      setJustCreatedBlockId(block.id);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not add block", error);
+    }
+  }
+
+  async function handleUpdateBlock(block: ScratchpadBlock) {
+    if (!transport.upsertBlock) return;
+    try {
+      const next = await transport.upsertBlock(threadId, { block });
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not update block", error);
+    }
+  }
+
+  async function handleRemoveBlock(blockId: string) {
+    if (!transport.removeBlock) return;
+    try {
+      const next = await transport.removeBlock(threadId, blockId);
+      setDoc(next);
+      onToastSuccess("Removed block");
+      if (next) void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not remove block", error);
     }
   }
 
@@ -1211,6 +1298,27 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               </button>{" "}
               for your private scratchpad.
             </p>
+            {transport.upsertBlock && (
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+                {USER_CREATABLE_BLOCKS.map((tpl) => (
+                  <Button
+                    key={tpl.type}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-1.5 px-2.5 text-xs"
+                    onClick={() => void handleInsertBlock(tpl.type)}
+                  >
+                    <Icon
+                      name={tpl.icon}
+                      fallback={tpl.iconFallback}
+                      className="size-3.5 text-muted-foreground"
+                    />
+                    <span>New {tpl.label.toLowerCase()}</span>
+                  </Button>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1373,6 +1481,16 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
           activeDraftRect?.blockId === block.id ? activeDraftRect.rect : null
         }
         hideRectOverlays={presentMode}
+        editMode={editMode && !presentMode}
+        onRenameTitle={
+          transport.upsertBlock
+            ? (nextTitle) =>
+                void handleUpdateBlock({
+                  ...block,
+                  ...(nextTitle ? { title: nextTitle } : { title: undefined }),
+                })
+            : undefined
+        }
         headerActions={
           <BlockMenuButton
             block={block}
@@ -1386,6 +1504,11 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                       captureRenderedDiagrams(),
                       { blockId: block.id },
                     )
+                : undefined
+            }
+            onRemoveBlock={
+              transport.removeBlock
+                ? () => void handleRemoveBlock(block.id)
                 : undefined
             }
             onCopyText={onCopyText}
@@ -1418,6 +1541,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
         {renderBlockBody(projectBlockWithTasks(block, doc!.tasks ?? []), {
           threadId,
           editMode,
+          autoFocus: justCreatedBlockId === block.id,
           themeId,
           themeMode: activeTheme.mode,
           themeVars: activeTheme.vars,
@@ -1429,6 +1553,11 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
           onEditTableCell: (rowIndex, colKey, value) =>
             void handleUpdateTableCell(block.id, rowIndex, colKey, value),
           onEditTableRows: (action) => void handleEditTableRows(block.id, action),
+          onUpdateTableColumns:
+            transport.upsertBlock && block.type === "table"
+              ? (columns, rows) =>
+                  void handleUpdateBlock({ ...block, columns, rows })
+              : undefined,
           onUpdateDecision: (patch) => void handleUpdateDecision(block.id, patch),
           onUpdateChoice: (questionId, patch) =>
             void handleUpdateChoice(block.id, questionId, patch),
@@ -1576,6 +1705,53 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             >
               <Icon name="MessageSquarePlus" className="size-3.5" />
             </Button>
+          )}
+
+          {/* Add block dropdown */}
+          {!isFullBleedHtml && !isMyNotesTab && transport.upsertBlock && (
+            <div ref={addBlockRef} className="relative">
+              <Button
+                type="button"
+                variant={addBlockOpen ? "secondary" : "ghost"}
+                size="icon"
+                className="size-7 text-muted-foreground hover:text-foreground"
+                aria-label="Add block"
+                onClick={() => setAddBlockOpen((v) => !v)}
+              >
+                <Icon name="Plus" className="size-3.5" />
+              </Button>
+              {addBlockOpen && (
+                <div className="absolute right-0 top-8 z-50 w-56 rounded-lg border border-border bg-card p-1 text-xs text-card-foreground shadow-lg">
+                  <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Add block{activePage ? ` to ${activePage.title}` : ""}
+                  </div>
+                  {USER_CREATABLE_BLOCKS.map((tpl) => (
+                    <button
+                      key={tpl.type}
+                      type="button"
+                      onClick={() =>
+                        void handleInsertBlock(tpl.type, activePage?.id)
+                      }
+                      className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted"
+                    >
+                      <Icon
+                        name={tpl.icon}
+                        fallback={tpl.iconFallback}
+                        className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+                      />
+                      <span className="min-w-0">
+                        <span className="block font-medium text-foreground">
+                          {tpl.label}
+                        </span>
+                        <span className="block text-[11px] text-muted-foreground">
+                          {tpl.description}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
           {/* Edit in place toggle */}
@@ -2474,6 +2650,27 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               </div>
             )}
 
+            {!presentMode && transport.upsertBlock && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs text-muted-foreground">
+                <span className="text-[11px]">Add block:</span>
+                {USER_CREATABLE_BLOCKS.map((tpl) => (
+                  <Button
+                    key={tpl.type}
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                    onClick={() =>
+                      void handleInsertBlock(tpl.type, activePage?.id)
+                    }
+                  >
+                    <Icon name="Plus" className="size-3" />
+                    <span>{tpl.label}</span>
+                  </Button>
+                ))}
+              </div>
+            )}
+
             {annotationMode === "inline" && hasVisibleOrphans && (
               <section className="overflow-hidden rounded-lg border border-dashed border-border bg-muted/20">
                 <div className="border-b border-border/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
@@ -2522,6 +2719,27 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               }
             >
             {visibleBlocks.map((block) => renderMountedBlock(block, "card"))}
+
+            {!presentMode && transport.upsertBlock && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs text-muted-foreground">
+                <span className="text-[11px]">Add block:</span>
+                {USER_CREATABLE_BLOCKS.map((tpl) => (
+                  <Button
+                    key={tpl.type}
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                    onClick={() =>
+                      void handleInsertBlock(tpl.type, activePage?.id)
+                    }
+                  >
+                    <Icon name="Plus" className="size-3" />
+                    <span>{tpl.label}</span>
+                  </Button>
+                ))}
+              </div>
+            )}
 
             {annotationMode === "inline" && hasVisibleOrphans && (
               <section className="overflow-hidden rounded-lg border border-dashed border-border bg-muted/20">
@@ -2857,6 +3075,7 @@ function renderBlockBody(
   handlers: {
     threadId: string;
     editMode: boolean;
+    autoFocus?: boolean;
     themeId: ScratchpadThemeId;
     themeMode: "light" | "dark" | "inherit";
     themeVars: Record<string, string>;
@@ -2883,6 +3102,10 @@ function renderBlockBody(
     ) => void;
     onEditTableRows: (
       action: { kind: "add" } | { kind: "remove"; rowIndex: number },
+    ) => void;
+    onUpdateTableColumns?: (
+      columns: Extract<ScratchpadBlock, { type: "table" }>["columns"],
+      rows: Extract<ScratchpadBlock, { type: "table" }>["rows"],
     ) => void;
     onUpdateDecision: (patch: {
       weights?: Record<string, number>;
@@ -2912,6 +3135,7 @@ function renderBlockBody(
         <MarkdownBlock
           block={block}
           editMode={handlers.editMode}
+          autoFocus={handlers.autoFocus}
           onSaveContent={handlers.onSaveMarkdown}
           onAnnotate={handlers.onAnnotate}
         />
@@ -2921,6 +3145,7 @@ function renderBlockBody(
         <ChecklistBlock
           block={block}
           editMode={handlers.editMode}
+          autoFocus={handlers.autoFocus}
           onToggleItem={handlers.onToggleChecklist}
           onEditChecklist={handlers.onEditChecklist}
           onAnnotate={handlers.onAnnotate}
@@ -2937,6 +3162,7 @@ function renderBlockBody(
           editMode={handlers.editMode}
           onEditCell={handlers.onEditTableCell}
           onEditRows={handlers.onEditTableRows}
+          onUpdateColumns={handlers.onUpdateTableColumns}
           onAnnotate={handlers.onAnnotate}
         />
       );

@@ -950,7 +950,11 @@ export class ScratchpadStore {
     });
   }
 
-  upsertBlock(threadId: string, input: UpsertBlockInput): ScratchpadDocument {
+  upsertBlock(
+    threadId: string,
+    input: UpsertBlockInput,
+    byAgent = true,
+  ): ScratchpadDocument {
     const existing = this.get(threadId);
     const now = new Date().toISOString();
     const blocks = existing ? [...existing.blocks] : [];
@@ -1006,9 +1010,48 @@ export class ScratchpadStore {
         targetPage.title = input.pageTitle.trim();
       }
       if (!targetPage.blockIds.includes(input.block.id)) {
-        targetPage.blockIds.push(input.block.id);
+        if (input.afterBlockId) {
+          const pageAfterIdx = targetPage.blockIds.indexOf(input.afterBlockId);
+          if (pageAfterIdx >= 0) {
+            targetPage.blockIds.splice(pageAfterIdx + 1, 0, input.block.id);
+          } else {
+            targetPage.blockIds.push(input.block.id);
+          }
+        } else if (input.position === "start") {
+          targetPage.blockIds.unshift(input.block.id);
+        } else {
+          targetPage.blockIds.push(input.block.id);
+        }
       }
     }
+
+    const baseDoc: ScratchpadDocument = existing ?? {
+      threadId,
+      title: input.title ?? "Scratchpad",
+      tasks: [],
+      blocks: [],
+      annotations: [],
+      pendingEdits: [],
+      revision: 0,
+      updatedAt: now,
+      lastAgentReadRevision: 0,
+      userMutatedSinceAgentRead: false,
+    };
+
+    const blockTitle = input.block.title?.trim() || input.block.id;
+    const pendingEdits = byAgent
+      ? (existing?.pendingEdits ?? [])
+      : this.pushEdit(
+          baseDoc,
+          {
+            target: input.block.id,
+            summary:
+              idx >= 0
+                ? `Updated ${input.block.type} block "${blockTitle}"`
+                : `Added ${input.block.type} block "${blockTitle}"`,
+          },
+          idx >= 0 ? `block-update:${input.block.id}` : undefined,
+        );
 
     const revision = (existing?.revision ?? 0) + 1;
     return this.save({
@@ -1021,17 +1064,24 @@ export class ScratchpadStore {
       tasks: existing?.tasks ?? [],
       blocks,
       annotations: existing?.annotations ?? [],
-      pendingEdits: existing?.pendingEdits ?? [],
+      pendingEdits,
       revision,
       updatedAt: now,
-      lastAgentReadRevision: revision,
-      userMutatedSinceAgentRead: false,
+      lastAgentReadRevision: byAgent
+        ? revision
+        : (existing?.lastAgentReadRevision ?? 0),
+      userMutatedSinceAgentRead: !byAgent,
     });
   }
 
-  removeBlock(threadId: string, blockId: string): ScratchpadDocument | null {
+  removeBlock(
+    threadId: string,
+    blockId: string,
+    byAgent = true,
+  ): ScratchpadDocument | null {
     const existing = this.get(threadId);
     if (!existing) return null;
+    const removed = existing.blocks.find((b) => b.id === blockId);
     const blocks = existing.blocks.filter((b) => b.id !== blockId);
     const pages = existing.pages
       ?.map((p) => ({
@@ -1039,15 +1089,27 @@ export class ScratchpadStore {
         blockIds: p.blockIds.filter((id) => id !== blockId),
       }))
       .filter((p) => p.blockIds.length > 0 || (p.layout && p.layout.trim().length > 0));
+    const pendingEdits =
+      byAgent || !removed
+        ? existing.pendingEdits ?? []
+        : this.pushEdit(existing, {
+            target: blockId,
+            summary: `Removed ${removed.type} block "${removed.title?.trim() || removed.id}"`,
+          });
     const revision = existing.revision + 1;
     return this.save({
       ...existing,
       ...(pages !== undefined ? { pages } : {}),
       blocks,
+      pendingEdits,
       revision,
       updatedAt: new Date().toISOString(),
-      lastAgentReadRevision: revision,
-      userMutatedSinceAgentRead: false,
+      lastAgentReadRevision: byAgent
+        ? revision
+        : existing.lastAgentReadRevision,
+      userMutatedSinceAgentRead: byAgent
+        ? false
+        : true,
     });
   }
 

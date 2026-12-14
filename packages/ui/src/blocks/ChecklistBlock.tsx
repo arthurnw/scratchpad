@@ -78,6 +78,7 @@ function StatusIcon({ status }: { status: ChecklistStatus }) {
 interface ChecklistBlockProps {
   block: ChecklistBlockData;
   editMode?: boolean;
+  autoFocus?: boolean;
   onToggleItem: (itemId: string, nextStatus: ChecklistStatus) => void;
   onEditChecklist?: (
     action:
@@ -98,6 +99,7 @@ interface ChecklistBlockProps {
 export function ChecklistBlock({
   block,
   editMode = false,
+  autoFocus = false,
   onToggleItem,
   onEditChecklist,
   onAnnotate,
@@ -442,6 +444,12 @@ export function ChecklistBlock({
         })}
       </ul>
 
+      {total === 0 && !editMode && (
+        <p className="py-1 text-xs italic text-muted-foreground">
+          No items yet.
+        </p>
+      )}
+
       {editMode && onEditChecklist && (
         <form
           onSubmit={(e) => {
@@ -454,6 +462,7 @@ export function ChecklistBlock({
           className="flex items-center gap-1.5 pt-1"
         >
           <Input
+            autoFocus={autoFocus}
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
             placeholder="Add checklist item…"
