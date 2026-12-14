@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Button } from "../primitives.tsx";
 import { Icon } from "../primitives.tsx";
 import { Input } from "../primitives.tsx";
@@ -9,6 +9,40 @@ import {
   getAnchorState,
   useAnnotationUi,
 } from "../AnchorNotePin.tsx";
+import {
+  inlineLinksToPlainText,
+  parseInlineLinks,
+} from "../inlineLinks.ts";
+
+function renderCellText(text: string, preventNavigation: boolean) {
+  const segments = parseInlineLinks(text);
+  if (segments.length === 1 && segments[0].type === "text") {
+    return text;
+  }
+  return segments.map((seg, idx) =>
+    seg.type === "text" ? (
+      <Fragment key={idx}>{seg.text}</Fragment>
+    ) : (
+      <a
+        key={idx}
+        href={seg.href}
+        title={seg.title ?? (seg.label !== seg.href ? seg.href : undefined)}
+        target={seg.external ? "_blank" : undefined}
+        rel={seg.external ? "noopener noreferrer" : undefined}
+        onClick={(e) => {
+          if (preventNavigation) {
+            e.preventDefault();
+          } else {
+            e.stopPropagation();
+          }
+        }}
+        className="font-medium text-primary underline decoration-primary/40 underline-offset-2 transition-colors hover:decoration-primary"
+      >
+        {seg.label}
+      </a>
+    ),
+  );
+}
 
 type TableBlockData = Extract<ScratchpadBlock, { type: "table" }>;
 
@@ -68,7 +102,11 @@ export function TableBlock({
       const cmp =
         typeof av === "number" && typeof bv === "number"
           ? av - bv
-          : String(av).localeCompare(String(bv), undefined, { numeric: true });
+          : inlineLinksToPlainText(String(av)).localeCompare(
+              inlineLinksToPlainText(String(bv)),
+              undefined,
+              { numeric: true },
+            );
       return sortDir === "asc" ? cmp : -cmp;
     });
   }, [block.columns, block.rows, query, sortKey, sortDir]);
@@ -141,7 +179,7 @@ export function TableBlock({
               const firstVal = row[block.columns[0]?.key];
               const rowLabel =
                 firstVal !== null && firstVal !== undefined
-                  ? String(firstVal).slice(0, 60)
+                  ? inlineLinksToPlainText(String(firstVal)).slice(0, 60)
                   : undefined;
               const rowAnchor: AnnotationAnchor = {
                 kind: "row",
@@ -267,7 +305,10 @@ export function TableBlock({
                         ) : typeof val === "boolean" ? (
                           val ? "Yes" : "No"
                         ) : (
-                          String(val)
+                          renderCellText(
+                            String(val),
+                            Boolean(editMode && onEditCell),
+                          )
                         )}
                       </td>
                     );

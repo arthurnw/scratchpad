@@ -10,7 +10,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "npm test --workspace=@arthurnw/scratchpad-core && npm test --workspace=@arthurnw/scratchpad-cli",
+    "test": "npm test --workspace=@arthurnw/scratchpad-core && npm test --workspace=@arthurnw/scratchpad-ui && npm test --workspace=@arthurnw/scratchpad-cli",
     "build": "npm run build --workspace=@arthurnw/scratchpad-cli",
     "typecheck": "npm run typecheck --workspace=@arthurnw/scratchpad-core && npm run typecheck --workspace=@arthurnw/scratchpad-ui && npm run typecheck --workspace=@arthurnw/scratchpad-cli",
     "security:check": "node scripts/security-check.mjs"
