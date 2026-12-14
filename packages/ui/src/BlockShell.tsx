@@ -354,15 +354,21 @@ export function BlockShell({
         onDragStart={draggableBlock ? onDragStartBlock : undefined}
         onDragEnd={draggableBlock ? onDragEndBlock : undefined}
         className={`group/block relative rounded-lg transition-all duration-150 ${
-          justUpdated ? "scratchpad-block-updated" : ""
-        } ${
+          isFrameless && editMode
+            ? "border border-dashed border-border/80 bg-card/40 px-2.5 py-2 focus-within:border-primary/50"
+            : ""
+        } ${justUpdated ? "scratchpad-block-updated" : ""} ${
           isDragging
             ? "rotate-[2.5deg] scale-[0.985] opacity-35 ring-1 ring-primary/30"
             : ""
         }`}
       >
         {isFrameless && (
-          <div className="mb-0.5 flex items-center justify-between gap-2 opacity-0 transition-opacity group-hover/block:opacity-100 focus-within:opacity-100">
+          <div
+            className={`mb-0.5 flex items-center justify-between gap-2 transition-opacity group-hover/block:opacity-100 focus-within:opacity-100 ${
+              editMode ? "opacity-60" : "opacity-0"
+            }`}
+          >
             <div className="flex items-center gap-1">
               {draggableBlock && (
                 <span
