@@ -35,23 +35,14 @@ export const USER_CREATABLE_BLOCKS: readonly UserCreatableBlockTemplate[] = [
   {
     type: "text",
     label: "Text",
-    description: "Always-editable plain text area",
+    description: "Borderless WYSIWYG text on the canvas",
     icon: "AlignLeft",
     iconFallback: "FileText",
     createBlock: () => ({
       id: makeBlockId("text"),
-      type: "inputs",
-      title: "Text",
-      fields: [
-        {
-          id: "body",
-          type: "text",
-          label: "Plain text",
-          placeholder: "Type plain text…",
-          multiline: true,
-        },
-      ],
-      values: { body: "" },
+      type: "markdown",
+      frameless: true,
+      content: "",
     }),
   },
   {

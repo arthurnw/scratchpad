@@ -40,6 +40,7 @@ export const MarkdownBlockSchema = z.object({
   type: z.literal("markdown"),
   content: z.string(),
   tone: ToneSchema.optional(),
+  frameless: z.boolean().optional(),
 });
 
 export const ChecklistItemSchema = z.object({

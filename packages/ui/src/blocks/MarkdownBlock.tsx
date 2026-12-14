@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useScratchpadAdapter } from "../adapter.tsx";
 import { Button, Icon } from "../primitives.tsx";
+import { sanitizeMarkdownHtml } from "../sanitize.ts";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
 
 type MarkdownBlockData = Extract<ScratchpadBlock, { type: "markdown" }>;
@@ -44,11 +45,37 @@ export function MarkdownBlock({
     null,
   );
   const [draft, setDraft] = useState(block.content);
+  const [isEmptyRich, setIsEmptyRich] = useState(
+    () => block.content.replace(/<[^>]+>/g, "").trim().length === 0,
+  );
   const containerRef = useRef<HTMLDivElement>(null);
+  const editableRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setDraft(block.content);
-  }, [block.content]);
+    setIsEmptyRich(block.content.replace(/<[^>]+>/g, "").trim().length === 0);
+    if (
+      block.frameless &&
+      editableRef.current &&
+      document.activeElement !== editableRef.current
+    ) {
+      editableRef.current.innerHTML = sanitizeMarkdownHtml(block.content);
+    }
+  }, [block.content, block.frameless]);
+
+  useEffect(() => {
+    if (block.frameless && editMode && autoFocus && editableRef.current) {
+      editableRef.current.focus();
+    }
+  }, [block.frameless, editMode, autoFocus]);
+
+  useEffect(() => {
+    if (block.frameless && editMode && editableRef.current) {
+      editableRef.current.innerHTML = sanitizeMarkdownHtml(block.content);
+    }
+    // Only seed innerHTML when entering edit mode for frameless rich text
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [block.frameless, editMode]);
 
   useEffect(() => {
     if (!selectionPopup) return;
@@ -75,6 +102,52 @@ export function MarkdownBlock({
       window.removeEventListener("scroll", onScroll, true);
     };
   }, [selectionPopup]);
+
+  if (editMode && onSaveContent && block.frameless) {
+    const commitRichHtml = () => {
+      if (!editableRef.current) return;
+      const sanitized = sanitizeMarkdownHtml(editableRef.current.innerHTML).trim();
+      const plain = sanitized.replace(/<[^>]+>/g, "").trim();
+      const next = plain.length === 0 ? "" : sanitized;
+      if (next !== block.content) {
+        onSaveContent(next);
+      }
+    };
+
+    return (
+      <div className="relative">
+        {isEmptyRich && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-1 top-1 text-sm text-muted-foreground/60"
+          >
+            Type text…
+          </div>
+        )}
+        <div
+          ref={editableRef}
+          contentEditable
+          suppressContentEditableWarning
+          role="textbox"
+          aria-multiline="true"
+          aria-label="Plain text editor"
+          onInput={(e) => {
+            const text = e.currentTarget.textContent ?? "";
+            setIsEmptyRich(text.trim().length === 0);
+          }}
+          onBlur={commitRichHtml}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+              e.preventDefault();
+              commitRichHtml();
+              e.currentTarget.blur();
+            }
+          }}
+          className="min-h-7 rounded-md px-1 py-1 text-sm leading-relaxed text-foreground outline-none transition-colors focus:bg-muted/25 [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.9em] [&_mark]:rounded [&_mark]:bg-amber-300/45 [&_mark]:px-0.5"
+        />
+      </div>
+    );
+  }
 
   if (editMode && onSaveContent) {
     return (
@@ -191,7 +264,20 @@ export function MarkdownBlock({
           Add note
         </button>
       )}
-      {block.content.trim().length > 0 ? (
+      {block.frameless ? (
+        block.content.trim().length > 0 ? (
+          <div
+            className="px-1 py-0.5 text-sm leading-relaxed text-foreground [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.9em] [&_mark]:rounded [&_mark]:bg-amber-300/45 [&_mark]:px-0.5"
+            dangerouslySetInnerHTML={{
+              __html: sanitizeMarkdownHtml(block.content),
+            }}
+          />
+        ) : (
+          <p className="px-1 py-0.5 text-xs italic text-muted-foreground">
+            Empty text block.
+          </p>
+        )
+      ) : block.content.trim().length > 0 ? (
         <Markdown content={block.content} />
       ) : (
         <p className="py-0.5 text-xs italic text-muted-foreground">

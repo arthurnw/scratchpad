@@ -141,6 +141,24 @@ function PencilSvg({ className = "size-3.5" }: { className?: string }) {
   );
 }
 
+function HighlighterSvg({ className = "size-3.5" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="m9 11-6 6v3h9l3-3" />
+      <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
+    </svg>
+  );
+}
+
 type CanvasBand =
   | { kind: "full"; block: ScratchpadBlock; startIdx: number }
   | {
@@ -1642,6 +1660,11 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
         block.type === "chart" ||
         block.type === "compare");
 
+    const isFramelessMarkdown =
+      block.type === "markdown" && Boolean(block.frameless);
+    const effectiveVariant: "card" | "compact" = isFramelessMarkdown
+      ? "compact"
+      : variant;
     const canDragBlock =
       variant === "card" &&
       editMode &&
@@ -1659,7 +1682,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
         showResolved={showResolved}
         annotationMode={annotationMode}
         flushBody={flushBody}
-        variant={variant}
+        variant={effectiveVariant}
         hasInternalNoteButton={hasInternalNoteButton}
         justUpdated={recentlyUpdatedIds.has(block.id)}
         rectBadgeLabels={rectBadgeLabels}
@@ -2875,7 +2898,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                 { kind: "underline", label: "U", title: "Underline (⌘U)", cls: "underline" },
                 { kind: "strike", label: "S", title: "Strikethrough", cls: "line-through" },
                 { kind: "code", label: "</>", title: "Inline code", cls: "font-mono text-[10px]" },
-                { kind: "highlight", label: "Hi", title: "Highlight", cls: "border-b-2 border-amber-400/80" },
+                { kind: "highlight", label: null, title: "Highlight", cls: "" },
               ] as const
             ).map((btn) => {
               const supported = isFormatSupported(activeFormats.target, btn.kind);
@@ -2892,6 +2915,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                         ? `${btn.title} (not available in Markdown)`
                         : `${btn.title} (click into a Markdown or text block)`
                   }
+                  aria-label={btn.title}
                   aria-pressed={isActive}
                   onMouseDown={(e) => {
                     if (!supported) return;
@@ -2908,7 +2932,11 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                         : "text-foreground hover:bg-muted"
                   }`}
                 >
-                  {btn.label}
+                  {btn.kind === "highlight" ? (
+                    <HighlighterSvg className="size-3.5" />
+                  ) : (
+                    btn.label
+                  )}
                 </button>
               );
             })}

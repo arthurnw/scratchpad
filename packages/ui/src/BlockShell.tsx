@@ -338,18 +338,101 @@ export function BlockShell({
     ) : null;
 
   if (variant === "compact") {
-    const showTopRow = Boolean(
-      block.title || unresolvedCount > 0 || headerActions || isCollapsible,
-    );
+    const isFrameless =
+      block.type === "markdown" && Boolean(block.frameless) && !block.title;
+    const showTopRow =
+      !isFrameless &&
+      Boolean(
+        block.title || unresolvedCount > 0 || headerActions || isCollapsible,
+      );
 
     return (
       <section
         data-scratchpad-block={block.id}
         data-collapsed={collapsed ? "true" : undefined}
-        className={`group/block relative rounded-lg transition-shadow ${
+        draggable={draggableBlock}
+        onDragStart={draggableBlock ? onDragStartBlock : undefined}
+        onDragEnd={draggableBlock ? onDragEndBlock : undefined}
+        className={`group/block relative rounded-lg transition-all duration-150 ${
           justUpdated ? "scratchpad-block-updated" : ""
+        } ${
+          isDragging
+            ? "rotate-[2.5deg] scale-[0.985] opacity-35 ring-1 ring-primary/30"
+            : ""
         }`}
       >
+        {isFrameless && (
+          <div className="mb-0.5 flex items-center justify-between gap-2 opacity-0 transition-opacity group-hover/block:opacity-100 focus-within:opacity-100">
+            <div className="flex items-center gap-1">
+              {draggableBlock && (
+                <span
+                  title="Drag to reorder block"
+                  aria-label="Drag to reorder block"
+                  className="inline-flex shrink-0 cursor-grab items-center text-muted-foreground/60 transition-colors hover:text-foreground active:cursor-grabbing"
+                >
+                  <DragGripSvg className="size-3.5" />
+                </span>
+              )}
+              {badgeButton}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {editMode && onToggleWidth && (
+                <button
+                  type="button"
+                  onClick={onToggleWidth}
+                  aria-pressed={block.width === "half"}
+                  title={
+                    block.width === "half"
+                      ? "Switch to full width"
+                      : "Switch to half width (2-column)"
+                  }
+                  aria-label={
+                    block.width === "half"
+                      ? "Switch to full width"
+                      : "Switch to half width"
+                  }
+                  className={`inline-flex size-5 items-center justify-center rounded transition-colors ${
+                    block.width === "half"
+                      ? "bg-primary/15 text-primary hover:bg-primary/20"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
+                >
+                  <WidthToggleSvg className="size-3" />
+                </button>
+              )}
+              {editMode && onRemoveBlock && (
+                <button
+                  type="button"
+                  onClick={onRemoveBlock}
+                  title="Delete block"
+                  aria-label="Delete block"
+                  className="inline-flex size-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                >
+                  <Icon name="Trash2" className="size-3" />
+                </button>
+              )}
+              {!collapsed && headerActions}
+              {!hasInternalNoteButton && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-5 gap-1 px-1.5 text-[10px] text-muted-foreground hover:text-foreground"
+                  aria-label="Add note to this block"
+                  onClick={(e) =>
+                    onStartAnnotate(
+                      { kind: "block" },
+                      { x: e.clientX, y: e.clientY },
+                    )
+                  }
+                >
+                  <Icon name="MessageSquarePlus" className="size-3" />
+                  <span>Note</span>
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
         {showTopRow && (
           <div className="mb-1 flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
@@ -423,7 +506,7 @@ export function BlockShell({
           </div>
         )}
 
-        {!showTopRow && !hasInternalNoteButton && !collapsed && (
+        {!showTopRow && !isFrameless && !hasInternalNoteButton && !collapsed && (
           <div className="mt-1 flex justify-end opacity-0 transition-opacity group-hover/block:opacity-100 focus-within:opacity-100">
             <Button
               type="button"
