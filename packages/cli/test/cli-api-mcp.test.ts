@@ -92,6 +92,22 @@ describe("Scratchpad CLI ergonomics", () => {
       const kpi = JSON.parse(runCli(["block", "get", "kpi", "--json"], env));
       assert.equal(kpi.type, "metrics");
 
+      // Checklist item status via CLI (`block check`) across all 4 states
+      runCli(
+        ["block", "set", "steps", "--file", "-"],
+        env,
+        JSON.stringify({
+          type: "checklist",
+          items: [{ id: "s1", title: "Verify build", status: "todo" }],
+        }),
+      );
+      for (const nextStatus of ["in_progress", "blocked", "done", "todo"] as const) {
+        const updatedItem = JSON.parse(
+          runCli(["block", "check", "steps", "s1", "--status", nextStatus, "--json"], env),
+        );
+        assert.equal(updatedItem.status, nextStatus);
+      }
+
       // Note thread lifecycle
       const noteId = runCli(
         ["note", "add", "Check layout spacing", "--quote", "Intro", "-q"],
@@ -422,7 +438,7 @@ describe("Scratchpad HTTP REST API", () => {
 });
 
 describe("Scratchpad MCP Server (stdio)", () => {
-  it("exposes all 13 tools and executes a full canvas + canonical task + annotation reply + session list round-trip", async () => {
+  it("exposes all 14 tools and executes a full canvas + canonical task + annotation reply + session list round-trip", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sp-mcp-test-"));
     const transport = new StdioClientTransport({
       command: process.execPath,
@@ -440,6 +456,7 @@ describe("Scratchpad MCP Server (stdio)", () => {
       const { tools } = await client.listTools();
       const names = tools.map((t) => t.name).sort();
       assert.deepEqual(names, [
+        "scratchpad_checklist_status",
         "scratchpad_comment",
         "scratchpad_read",
         "scratchpad_remove_block",
@@ -459,9 +476,22 @@ describe("Scratchpad MCP Server (stdio)", () => {
         name: "scratchpad_set",
         arguments: {
           title: "MCP Round-Trip",
-          blocks: [{ id: "board", type: "board", source: "tasks", columns: [] }],
+          blocks: [
+            { id: "board", type: "board", source: "tasks", columns: [] },
+            {
+              id: "checks",
+              type: "checklist",
+              items: [{ id: "c1", title: "Ship checklist cycling", status: "todo" }],
+            },
+          ],
         },
       });
+
+      const statusRes = await client.callTool({
+        name: "scratchpad_checklist_status",
+        arguments: { blockId: "checks", itemId: "c1", status: "in_progress" },
+      });
+      assert.ok(JSON.stringify(statusRes).includes("[in_progress]"));
 
       const addRes = await client.callTool({
         name: "scratchpad_task_add",

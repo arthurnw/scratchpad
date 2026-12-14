@@ -841,4 +841,63 @@ describe("ScratchpadStore", () => {
     assert.ok(hint.includes("Treat Scratchpad as current state, not an append-only log"));
     assert.ok(hint.includes("Match the canvas shape to the task"));
   });
+
+  it("toggleChecklistItem supports all statuses, byAgent, and task-backed checklists", () => {
+    const store = createStore();
+    store.setDoc("thr_chk", {
+      title: "Checklist states",
+      tasks: [{ id: "tsk_1", title: "Canonical task", status: "todo" }],
+      blocks: [
+        {
+          id: "inline",
+          type: "checklist",
+          items: [{ id: "i1", title: "Inline item", status: "todo" }],
+        },
+        {
+          id: "projected",
+          type: "checklist",
+          source: "tasks",
+          items: [],
+        },
+      ],
+    });
+
+    // Agent update on inline checklist does not flag userMutatedSinceAgentRead
+    const afterAgent = store.toggleChecklistItem(
+      "thr_chk",
+      "inline",
+      "i1",
+      "in_progress",
+      true,
+    );
+    const inlineBlock = afterAgent.blocks.find((b) => b.id === "inline");
+    assert.equal(inlineBlock?.type, "checklist");
+    assert.equal(inlineBlock.items[0]?.status, "in_progress");
+    assert.equal(afterAgent.userMutatedSinceAgentRead, false);
+    assert.equal(afterAgent.pendingEdits.length, 0);
+
+    // User update on inline checklist records pending edit and sets blocked
+    const afterUser = store.toggleChecklistItem(
+      "thr_chk",
+      "inline",
+      "i1",
+      "blocked",
+      false,
+    );
+    const inlineBlock2 = afterUser.blocks.find((b) => b.id === "inline");
+    assert.equal(inlineBlock2?.type, "checklist");
+    assert.equal(inlineBlock2.items[0]?.status, "blocked");
+    assert.equal(afterUser.userMutatedSinceAgentRead, true);
+    assert.equal(afterUser.pendingEdits.length, 1);
+
+    // Calling toggleChecklistItem on a task-backed checklist delegates to tasks
+    const afterTaskToggle = store.toggleChecklistItem(
+      "thr_chk",
+      "projected",
+      "tsk_1",
+      "done",
+      true,
+    );
+    assert.equal(afterTaskToggle.tasks[0]?.status, "done");
+  });
 });

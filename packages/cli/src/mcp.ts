@@ -371,6 +371,38 @@ export async function runMcpServer(opts?: {
     },
   );
 
+  server.tool(
+    "scratchpad_checklist_status",
+    "Set the status (todo, in_progress, done, or blocked) of a single item in a checklist block without rewriting the block.",
+    {
+      sessionId: z.string().min(1).optional(),
+      blockId: z.string().min(1),
+      itemId: z.string().min(1),
+      status: ChecklistStatusSchema,
+    },
+    async (args) => {
+      const sid = args.sessionId ?? defaultSession;
+      const denied = checkOrDeny(sid, "write");
+      if (denied) return denied;
+      const doc = ctx.store.toggleChecklistItem(
+        sid,
+        args.blockId,
+        args.itemId,
+        args.status,
+        true,
+      );
+      ctx.publish({ threadId: sid, revision: doc.revision, source: "agent" });
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Updated checklist item "${args.blockId}/${args.itemId}" to [${args.status}] (rev ${doc.revision}).`,
+          },
+        ],
+      };
+    },
+  );
+
   // Granular first-class task tools
   server.tool(
     "scratchpad_task_list",

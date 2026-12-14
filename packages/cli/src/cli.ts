@@ -733,6 +733,7 @@ try {
   scratchpad block ls [-s SESSION] [--json] [-q]
   scratchpad block get <BLOCK_ID> [-s SESSION] [--json]
   scratchpad block set <BLOCK_ID> [-s SESSION] (--data '<json>' | --file <path|->)
+  scratchpad block check <BLOCK_ID> <ITEM_ID> --status <todo|in_progress|done|blocked> [-s SESSION] [--json]
   scratchpad block pick <BLOCK_ID> <QUESTION_ID> [--option ID]... [--other TEXT] [--clear] [-s SESSION] [--json]
   scratchpad block rm <BLOCK_ID> [-s SESSION]`);
         break;
@@ -773,6 +774,46 @@ try {
         });
         if (asJson) printJson(block);
         else console.log(`Upserted ${block.type} block "${block.id}" (rev ${updated.revision}).`);
+        break;
+      }
+      if (sub === "check") {
+        const blockId = args[0];
+        const itemId = args[1];
+        const statusRaw = strFlag(parsed, "status") ?? args[2];
+        if (!blockId || !itemId || !statusRaw) {
+          fail(
+            "Missing <BLOCK_ID>, <ITEM_ID>, or --status.",
+            "Usage: scratchpad block check <BLOCK_ID> <ITEM_ID> --status <todo|in_progress|done|blocked>",
+          );
+        }
+        const parsedStatus = ChecklistStatusSchema.safeParse(statusRaw);
+        if (!parsedStatus.success) {
+          fail(
+            `Invalid status "${statusRaw}".`,
+            "Expected one of: todo, in_progress, done, blocked.",
+          );
+        }
+        const status = parsedStatus.data;
+        const updated = ctx.store.toggleChecklistItem(
+          sessionId,
+          blockId,
+          itemId,
+          status,
+          true,
+        );
+        const updatedBlock = updated.blocks.find((b) => b.id === blockId);
+        const updatedItem =
+          updatedBlock?.type === "checklist" && updatedBlock.source === "tasks"
+            ? updated.tasks.find((t) => t.id === itemId)
+            : updatedBlock?.type === "checklist"
+              ? updatedBlock.items.find((i) => i.id === itemId)
+              : undefined;
+        if (asJson) printJson(updatedItem ?? { blockId, itemId, status });
+        else {
+          console.log(
+            `Updated "${blockId}/${itemId}" → ${status} (rev ${updated.revision}).`,
+          );
+        }
         break;
       }
       if (sub === "pick") {

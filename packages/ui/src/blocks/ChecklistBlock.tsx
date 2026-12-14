@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../primitives.tsx";
 import { Icon } from "../primitives.tsx";
 import { Input } from "../primitives.tsx";
@@ -16,12 +16,10 @@ import {
 
 type ChecklistBlockData = Extract<ScratchpadBlock, { type: "checklist" }>;
 
-const NEXT_STATUS: Record<ChecklistStatus, ChecklistStatus> = {
-  todo: "done",
-  in_progress: "done",
-  done: "todo",
-  blocked: "in_progress",
-};
+import {
+  CHECKLIST_STATUS_ORDER,
+  nextChecklistStatus,
+} from "../checklistStatus.ts";
 
 const STATUS_META: Record<
   ChecklistStatus,
@@ -112,6 +110,26 @@ export function ChecklistBlock({
   const [editingTag, setEditingTag] = useState("");
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [statusMenuId, setStatusMenuId] = useState<string | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!statusMenuId) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setStatusMenuId(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setStatusMenuId(null);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [statusMenuId]);
 
   const doneCount = block.items.filter((i) => i.status === "done").length;
   const total = block.items.length;
@@ -201,14 +219,64 @@ export function ChecklistBlock({
                   ⋮⋮
                 </span>
               )}
-              <button
-                type="button"
-                className={`mt-0.5 shrink-0 transition-transform hover:scale-110 ${meta.className}`}
-                title={`${meta.label} — click to mark ${NEXT_STATUS[item.status]}`}
-                onClick={() => onToggleItem(item.id, NEXT_STATUS[item.status])}
+              <div
+                className="relative mt-0.5 shrink-0"
+                ref={statusMenuId === item.id ? menuRef : undefined}
               >
-                <StatusIcon status={item.status} />
-              </button>
+                <button
+                  type="button"
+                  className={`block transition-transform hover:scale-110 ${meta.className}`}
+                  aria-label={`${meta.label} — click to mark ${STATUS_META[nextChecklistStatus(item.status)].label}`}
+                  title={`${meta.label} — click to mark ${STATUS_META[nextChecklistStatus(item.status)].label} (right-click to choose)`}
+                  onClick={() => {
+                    setStatusMenuId(null);
+                    onToggleItem(item.id, nextChecklistStatus(item.status));
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setStatusMenuId((cur) => (cur === item.id ? null : item.id));
+                  }}
+                >
+                  <StatusIcon status={item.status} />
+                </button>
+                {statusMenuId === item.id && (
+                  <div
+                    role="menu"
+                    aria-label={`Set status for ${item.title}`}
+                    className="absolute left-0 top-full z-30 mt-1 min-w-36 rounded-md border border-border bg-popover p-1 shadow-md"
+                  >
+                    {CHECKLIST_STATUS_ORDER.map((statusOption) => {
+                      const optionMeta = STATUS_META[statusOption];
+                      const active = item.status === statusOption;
+                      return (
+                        <button
+                          key={statusOption}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          onClick={() => {
+                            setStatusMenuId(null);
+                            if (statusOption !== item.status) {
+                              onToggleItem(item.id, statusOption);
+                            }
+                          }}
+                          className={`flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs transition-colors hover:bg-muted ${
+                            active ? "bg-muted/70 font-medium text-foreground" : "text-foreground"
+                          }`}
+                        >
+                          <span className={`shrink-0 ${optionMeta.className}`}>
+                            <StatusIcon status={statusOption} />
+                          </span>
+                          <span className="flex-1">{optionMeta.label}</span>
+                          {active && (
+                            <span className="text-[10px] text-muted-foreground">✓</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
               <div className="min-w-0 flex-1 space-y-0.5">
                 {editMode && editingId === item.id && onEditChecklist ? (
                   <div className="space-y-1.5 rounded-md border border-primary/40 bg-background p-2">
@@ -292,14 +360,28 @@ export function ChecklistBlock({
                         </span>
                       )}
                       {item.status === "in_progress" && (
-                        <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStatusMenuId((cur) => (cur === item.id ? null : item.id))
+                          }
+                          title="Click to change status"
+                          className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary transition-colors hover:bg-primary/25"
+                        >
                           In progress
-                        </span>
+                        </button>
                       )}
                       {item.status === "blocked" && (
-                        <span className="rounded bg-destructive/15 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStatusMenuId((cur) => (cur === item.id ? null : item.id))
+                          }
+                          title="Click to change status"
+                          className="rounded bg-destructive/15 px-1.5 py-0.5 text-[10px] font-medium text-destructive transition-colors hover:bg-destructive/25"
+                        >
                           Blocked
-                        </span>
+                        </button>
                       )}
                     </div>
                     {item.detail && (

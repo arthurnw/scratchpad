@@ -740,15 +740,18 @@ export function createHttpApp(
         blockId: z.string().min(1),
         itemId: z.string().min(1),
         status: ChecklistStatusSchema,
+        byAgent: z.boolean().optional(),
       })
       .parse(await c.req.json());
+    const byAgent = body.byAgent ?? false;
     const doc = ctx.store.toggleChecklistItem(
       id,
       body.blockId,
       body.itemId,
       body.status,
+      byAgent,
     );
-    emit(id, doc.revision, "user");
+    emit(id, doc.revision, byAgent ? "agent" : "user");
     return c.json(doc);
   });
 

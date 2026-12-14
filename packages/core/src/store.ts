@@ -1097,9 +1097,17 @@ export class ScratchpadStore {
     blockId: string,
     itemId: string,
     status: ChecklistStatus,
+    byAgent = false,
   ): ScratchpadDocument {
     const existing = this.get(threadId);
     if (!existing) throw new Error("Scratchpad not found for thread");
+
+    const targetBlock = existing.blocks.find(
+      (block) => block.id === blockId && block.type === "checklist",
+    );
+    if (targetBlock?.type === "checklist" && targetBlock.source === "tasks") {
+      return this.updateTask(threadId, itemId, { status }, byAgent);
+    }
 
     let foundTitle = "";
     let prevStatus: ChecklistStatus = "todo";
@@ -1122,24 +1130,29 @@ export class ScratchpadStore {
       throw new Error(`Checklist item "${itemId}" not found in block "${blockId}"`);
     }
 
-    const pendingEdits = this.pushEdit(
-      existing,
-      {
-        target: `checklist (${blockId})`,
-        summary: `Changed "${foundTitle}" status: ${prevStatus} → ${status}`,
-        before: prevStatus,
-        after: status,
-      },
-      `checklist (${blockId})::${itemId}`,
-    );
+    const pendingEdits = byAgent
+      ? existing.pendingEdits ?? []
+      : this.pushEdit(
+          existing,
+          {
+            target: `checklist (${blockId})`,
+            summary: `Changed "${foundTitle}" status: ${prevStatus} → ${status}`,
+            before: prevStatus,
+            after: status,
+          },
+          `checklist (${blockId})::${itemId}`,
+        );
 
+    const revision = existing.revision + 1;
     return this.save({
       ...existing,
       blocks,
       pendingEdits,
-      revision: existing.revision + 1,
+      revision,
       updatedAt: new Date().toISOString(),
-      userMutatedSinceAgentRead: true,
+      ...(byAgent
+        ? { lastAgentReadRevision: revision }
+        : { userMutatedSinceAgentRead: true }),
     });
   }
 
