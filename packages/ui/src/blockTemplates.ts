@@ -29,18 +29,6 @@ function makeBlockId(prefix: string): string {
 
 export const USER_CREATABLE_BLOCKS: readonly UserCreatableBlockTemplate[] = [
   {
-    type: "markdown",
-    label: "Markdown",
-    description: "Formatted headings, lists & links",
-    icon: "FileText",
-    createBlock: () => ({
-      id: makeBlockId("md"),
-      type: "markdown",
-      title: "Notes",
-      content: "",
-    }),
-  },
-  {
     type: "text",
     label: "Text",
     description: "Borderless WYSIWYG text on the canvas",
@@ -50,6 +38,18 @@ export const USER_CREATABLE_BLOCKS: readonly UserCreatableBlockTemplate[] = [
       id: makeBlockId("text"),
       type: "markdown",
       frameless: true,
+      content: "",
+    }),
+  },
+  {
+    type: "markdown",
+    label: "Markdown",
+    description: "Formatted headings, lists & links",
+    icon: "FileText",
+    createBlock: () => ({
+      id: makeBlockId("md"),
+      type: "markdown",
+      title: "Notes",
       content: "",
     }),
   },
