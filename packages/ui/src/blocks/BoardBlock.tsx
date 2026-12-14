@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button, Icon, Input } from "../primitives.tsx";
+import { attachTiltedDragGhost } from "../dragGhost.ts";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
 import {
   AnchorNotePin,
@@ -49,7 +50,10 @@ export function BoardBlock({
   const [dragCardId, setDragCardId] = useState<string | null>(null);
   const [overColId, setOverColId] = useState<string | null>(null);
   const [dragColId, setDragColId] = useState<string | null>(null);
-  const [overDragColId, setOverDragColId] = useState<string | null>(null);
+  const [overDragCol, setOverDragCol] = useState<{
+    colId: string;
+    side: "before" | "after";
+  } | null>(null);
   const [addingColId, setAddingColId] = useState<string | null>(null);
   const [newCardTitle, setNewCardTitle] = useState("");
   const [editingCol, setEditingCol] = useState<{ id: string; title: string } | null>(
@@ -149,19 +153,31 @@ export function BoardBlock({
     >
       {block.columns.map((col, colIdx) => {
         const isOver = overColId === col.id && dragCardId !== null;
-        const isColDropTarget =
-          overDragColId === col.id && dragColId !== null && dragColId !== col.id;
+        const colDropSide =
+          overDragCol?.colId === col.id &&
+          dragColId !== null &&
+          dragColId !== col.id
+            ? overDragCol.side
+            : null;
         const prevCol = colIdx > 0 ? block.columns[colIdx - 1] : null;
         const nextCol =
           colIdx < block.columns.length - 1 ? block.columns[colIdx + 1] : null;
         return (
           <div
             key={col.id}
+            data-board-col={col.id}
             onDragOver={(e) => {
               if (dragColId && dragColId !== col.id) {
                 e.preventDefault();
                 e.stopPropagation();
-                setOverDragColId(col.id);
+                const rect = e.currentTarget.getBoundingClientRect();
+                const side: "before" | "after" =
+                  e.clientX < rect.left + rect.width / 2 ? "before" : "after";
+                setOverDragCol((cur) =>
+                  cur?.colId === col.id && cur.side === side
+                    ? cur
+                    : { colId: col.id, side },
+                );
                 return;
               }
               if (!dragCardId) return;
@@ -171,7 +187,7 @@ export function BoardBlock({
             }}
             onDragLeave={() => {
               if (overColId === col.id) setOverColId(null);
-              if (overDragColId === col.id) setOverDragColId(null);
+              setOverDragCol((cur) => (cur?.colId === col.id ? null : cur));
             }}
             onDrop={(e) => {
               if (dragColId && dragColId !== col.id && onUpdateBlock) {
@@ -179,14 +195,21 @@ export function BoardBlock({
                 e.stopPropagation();
                 const cols = [...block.columns];
                 const from = cols.findIndex((c) => c.id === dragColId);
-                const to = cols.findIndex((c) => c.id === col.id);
-                if (from >= 0 && to >= 0) {
+                if (from >= 0) {
                   const [moved] = cols.splice(from, 1);
-                  cols.splice(to, 0, moved);
-                  onUpdateBlock({ ...block, columns: cols });
+                  const to = cols.findIndex((c) => c.id === col.id);
+                  if (to >= 0) {
+                    const insertAt =
+                      overDragCol?.colId === col.id &&
+                      overDragCol.side === "after"
+                        ? to + 1
+                        : to;
+                    cols.splice(insertAt, 0, moved);
+                    onUpdateBlock({ ...block, columns: cols });
+                  }
                 }
                 setDragColId(null);
-                setOverDragColId(null);
+                setOverDragCol(null);
                 return;
               }
               if (dragCardId) {
@@ -197,12 +220,28 @@ export function BoardBlock({
               setDragCardId(null);
               setOverColId(null);
             }}
-            className={`flex min-w-52 flex-1 flex-col rounded-lg border p-2.5 transition-all ${
-              isOver || isColDropTarget
+            className={`relative flex min-w-52 flex-1 flex-col rounded-lg border p-2.5 transition-all duration-150 ${
+              isOver
                 ? "border-primary bg-primary/5 ring-1 ring-primary/30"
                 : "border-border/70 bg-muted/30"
-            } ${dragColId === col.id ? "opacity-45" : ""}`}
+            } ${
+              dragColId === col.id
+                ? "rotate-[2.5deg] scale-[0.985] opacity-35 ring-1 ring-primary/30"
+                : ""
+            }`}
           >
+            {colDropSide === "before" && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -left-2 inset-y-1 z-20 w-0.5 rounded-full bg-primary shadow-xs"
+              />
+            )}
+            {colDropSide === "after" && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-2 inset-y-1 z-20 w-0.5 rounded-full bg-primary shadow-xs"
+              />
+            )}
             <div
               draggable={Boolean(canEditInline && block.columns.length > 1 && !editingCol)}
               onDragStart={(e) => {
@@ -211,11 +250,15 @@ export function BoardBlock({
                 setDragColId(col.id);
                 e.dataTransfer.effectAllowed = "move";
                 e.dataTransfer.setData("text/plain", col.id);
+                const colEl =
+                  e.currentTarget.closest<HTMLElement>("[data-board-col]") ??
+                  e.currentTarget;
+                attachTiltedDragGhost(e, colEl);
               }}
               onDragEnd={(e) => {
                 e.stopPropagation();
                 setDragColId(null);
-                setOverDragColId(null);
+                setOverDragCol(null);
               }}
               className={`group/bcol mb-2 flex items-center justify-between gap-2 px-0.5 ${
                 canEditInline && block.columns.length > 1

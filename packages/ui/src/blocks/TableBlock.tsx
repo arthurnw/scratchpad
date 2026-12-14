@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState } from "react";
 import { Button } from "../primitives.tsx";
 import { Icon } from "../primitives.tsx";
 import { Input } from "../primitives.tsx";
+import { attachTiltedDragGhost } from "../dragGhost.ts";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
 import {
   AnchorNotePin,
@@ -86,9 +87,15 @@ export function TableBlock({
     label: string;
   } | null>(null);
   const [dragColKey, setDragColKey] = useState<string | null>(null);
-  const [overColKey, setOverColKey] = useState<string | null>(null);
+  const [overCol, setOverCol] = useState<{
+    key: string;
+    side: "before" | "after";
+  } | null>(null);
   const [dragRowIdx, setDragRowIdx] = useState<number | null>(null);
-  const [overRowIdx, setOverRowIdx] = useState<number | null>(null);
+  const [overRow, setOverRow] = useState<{
+    idx: number;
+    side: "before" | "after";
+  } | null>(null);
 
   const canReorderCols = Boolean(
     editMode && onUpdateColumns && block.columns.length > 1,
@@ -169,10 +176,12 @@ export function TableBlock({
               {block.columns.map((col) => {
                 const isEditingHeader =
                   editMode && onUpdateColumns && editingCol?.key === col.key;
-                const isColDropTarget =
-                  overColKey === col.key &&
+                const colDropSide =
+                  overCol?.key === col.key &&
                   dragColKey !== null &&
-                  dragColKey !== col.key;
+                  dragColKey !== col.key
+                    ? overCol.side
+                    : null;
                 return (
                   <th
                     key={col.key}
@@ -183,15 +192,25 @@ export function TableBlock({
                       setDragColKey(col.key);
                       e.dataTransfer.effectAllowed = "move";
                       e.dataTransfer.setData("text/plain", col.key);
+                      attachTiltedDragGhost(e, e.currentTarget);
                     }}
                     onDragOver={(e) => {
                       if (!dragColKey || dragColKey === col.key) return;
                       e.preventDefault();
                       e.stopPropagation();
-                      setOverColKey(col.key);
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const side: "before" | "after" =
+                        e.clientX < rect.left + rect.width / 2
+                          ? "before"
+                          : "after";
+                      setOverCol((cur) =>
+                        cur?.key === col.key && cur.side === side
+                          ? cur
+                          : { key: col.key, side },
+                      );
                     }}
                     onDragLeave={() => {
-                      if (overColKey === col.key) setOverColKey(null);
+                      setOverCol((cur) => (cur?.key === col.key ? null : cur));
                     }}
                     onDrop={(e) => {
                       if (!dragColKey || dragColKey === col.key || !onUpdateColumns) {
@@ -201,29 +220,42 @@ export function TableBlock({
                       e.stopPropagation();
                       const cols = [...block.columns];
                       const from = cols.findIndex((c) => c.key === dragColKey);
-                      const to = cols.findIndex((c) => c.key === col.key);
-                      if (from >= 0 && to >= 0) {
+                      if (from >= 0) {
                         const [moved] = cols.splice(from, 1);
-                        cols.splice(to, 0, moved);
-                        onUpdateColumns(cols, block.rows);
+                        const to = cols.findIndex((c) => c.key === col.key);
+                        if (to >= 0) {
+                          const insertAt =
+                            overCol?.key === col.key &&
+                            overCol.side === "after"
+                              ? to + 1
+                              : to;
+                          cols.splice(insertAt, 0, moved);
+                          onUpdateColumns(cols, block.rows);
+                        }
                       }
                       setDragColKey(null);
-                      setOverColKey(null);
+                      setOverCol(null);
                     }}
                     onDragEnd={(e) => {
                       e.stopPropagation();
                       setDragColKey(null);
-                      setOverColKey(null);
+                      setOverCol(null);
                     }}
-                    className={`group/col px-2.5 py-1.5 font-medium text-muted-foreground transition-colors ${
+                    className={`group/col relative px-2.5 py-1.5 font-medium text-muted-foreground transition-colors ${
                       col.align === "right"
                         ? "text-right"
                         : col.align === "center"
                           ? "text-center"
                           : "text-left"
                     } ${canReorderCols && !isEditingHeader ? "cursor-grab active:cursor-grabbing" : ""} ${
-                      dragColKey === col.key ? "opacity-40" : ""
-                    } ${isColDropTarget ? "bg-primary/10 ring-1 ring-inset ring-primary/40" : ""}`}
+                      dragColKey === col.key ? "opacity-35" : ""
+                    } ${
+                      colDropSide === "before"
+                        ? "shadow-[inset_2px_0_0_0_var(--primary)]"
+                        : colDropSide === "after"
+                          ? "shadow-[inset_-2px_0_0_0_var(--primary)]"
+                          : ""
+                    }`}
                   >
                     {isEditingHeader ? (
                       <input
@@ -329,6 +361,12 @@ export function TableBlock({
                 block.id,
                 rowAnchor,
               );
+              const rowDropSide =
+                overRow?.idx === originalIndex &&
+                dragRowIdx !== null &&
+                dragRowIdx !== originalIndex
+                  ? overRow.side
+                  : null;
               return (
                 <tr
                   key={originalIndex}
@@ -342,15 +380,27 @@ export function TableBlock({
                     setDragRowIdx(originalIndex);
                     e.dataTransfer.effectAllowed = "move";
                     e.dataTransfer.setData("text/plain", String(originalIndex));
+                    attachTiltedDragGhost(e, e.currentTarget);
                   }}
                   onDragOver={(e) => {
                     if (dragRowIdx === null || dragRowIdx === originalIndex) return;
                     e.preventDefault();
                     e.stopPropagation();
-                    setOverRowIdx(originalIndex);
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const side: "before" | "after" =
+                      e.clientY < rect.top + rect.height / 2
+                        ? "before"
+                        : "after";
+                    setOverRow((cur) =>
+                      cur?.idx === originalIndex && cur.side === side
+                        ? cur
+                        : { idx: originalIndex, side },
+                    );
                   }}
                   onDragLeave={() => {
-                    if (overRowIdx === originalIndex) setOverRowIdx(null);
+                    setOverRow((cur) =>
+                      cur?.idx === originalIndex ? null : cur,
+                    );
                   }}
                   onDrop={(e) => {
                     if (
@@ -364,15 +414,24 @@ export function TableBlock({
                     e.stopPropagation();
                     const rows = [...block.rows];
                     const [moved] = rows.splice(dragRowIdx, 1);
-                    rows.splice(originalIndex, 0, moved);
+                    const adjustedTarget =
+                      dragRowIdx < originalIndex
+                        ? originalIndex - 1
+                        : originalIndex;
+                    const insertAt =
+                      overRow?.idx === originalIndex &&
+                      overRow.side === "after"
+                        ? adjustedTarget + 1
+                        : adjustedTarget;
+                    rows.splice(insertAt, 0, moved);
                     onUpdateColumns(block.columns, rows);
                     setDragRowIdx(null);
-                    setOverRowIdx(null);
+                    setOverRow(null);
                   }}
                   onDragEnd={(e) => {
                     e.stopPropagation();
                     setDragRowIdx(null);
-                    setOverRowIdx(null);
+                    setOverRow(null);
                   }}
                   className={`group transition-colors ${
                     isHighlighted
@@ -380,10 +439,12 @@ export function TableBlock({
                       : hasNotes
                         ? "bg-primary/[0.03] hover:bg-primary/[0.06]"
                         : "hover:bg-muted/30"
-                  } ${dragRowIdx === originalIndex ? "opacity-40" : ""} ${
-                    overRowIdx === originalIndex && dragRowIdx !== originalIndex
-                      ? "ring-1 ring-inset ring-primary/50"
-                      : ""
+                  } ${dragRowIdx === originalIndex ? "opacity-35" : ""} ${
+                    rowDropSide === "before"
+                      ? "shadow-[inset_0_2px_0_0_var(--primary)]"
+                      : rowDropSide === "after"
+                        ? "shadow-[inset_0_-2px_0_0_var(--primary)]"
+                        : ""
                   }`}
                 >
                   {canReorderRows && (

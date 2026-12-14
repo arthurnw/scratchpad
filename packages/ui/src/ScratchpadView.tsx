@@ -41,6 +41,7 @@ import {
   createStarterBlock,
   type UserCreatableBlockType,
 } from "./blockTemplates.ts";
+import { attachTiltedDragGhost } from "./dragGhost.ts";
 import {
   STATUS_IDS,
   projectBlockWithTasks,
@@ -1767,31 +1768,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
           setOpenInsertSlot(null);
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("text/plain", block.id);
-          const host = e.currentTarget;
-          const rect = host.getBoundingClientRect();
-          const pad = 28;
-          const wrapper = document.createElement("div");
-          wrapper.style.position = "fixed";
-          wrapper.style.top = "-9999px";
-          wrapper.style.left = "-9999px";
-          wrapper.style.padding = `${pad}px`;
-          wrapper.style.pointerEvents = "none";
-          const ghost = host.cloneNode(true) as HTMLElement;
-          ghost.style.width = `${rect.width}px`;
-          ghost.style.margin = "0";
-          ghost.style.transform = "rotate(4deg)";
-          ghost.style.boxShadow = "none";
-          ghost.style.opacity = "0.72";
-          wrapper.appendChild(ghost);
-          const mountRoot =
-            host.closest("[data-scratchpad-root]") ?? document.body;
-          mountRoot.appendChild(wrapper);
-          e.dataTransfer.setDragImage(
-            wrapper,
-            pad + Math.max(16, Math.min(rect.width - 16, e.clientX - rect.left)),
-            pad + Math.max(12, Math.min(rect.height - 12, e.clientY - rect.top)),
-          );
-          requestAnimationFrame(() => wrapper.remove());
+          attachTiltedDragGhost(e, e.currentTarget);
         }}
         onDragEndBlock={() => {
           setDraggingBlockId(null);
