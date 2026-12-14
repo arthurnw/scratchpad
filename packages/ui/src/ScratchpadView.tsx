@@ -1716,22 +1716,24 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
         }}
         onRenameTitle={
           transport.upsertBlock
-            ? (nextTitle) =>
-                void handleUpdateBlock({
-                  ...block,
-                  ...(nextTitle ? { title: nextTitle } : { title: undefined }),
-                })
+            ? (nextTitle) => {
+                const next = { ...block };
+                if (nextTitle) {
+                  next.title = nextTitle;
+                } else {
+                  delete next.title;
+                }
+                void handleUpdateBlock(next);
+              }
             : undefined
         }
         onToggleWidth={
           transport.upsertBlock && variant === "card" && !activeLayout
             ? () => {
                 if (block.width === "half") {
-                  void handleUpdateBlock({
-                    ...block,
-                    width: "full",
-                    column: undefined,
-                  });
+                  const next = { ...block, width: "full" as const };
+                  delete next.column;
+                  void handleUpdateBlock(next);
                   return;
                 }
                 const idx = visibleBlocks.findIndex((b) => b.id === block.id);
