@@ -68,3 +68,21 @@ export function Icon({
   const HostIcon = renderers.Icon;
   return <HostIcon name={name} fallback={fallback} className={className} />;
 }
+
+export function DragGripSvg({ className = "size-3.5" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle cx="5.5" cy="3.5" r="1.2" />
+      <circle cx="10.5" cy="3.5" r="1.2" />
+      <circle cx="5.5" cy="8" r="1.2" />
+      <circle cx="10.5" cy="8" r="1.2" />
+      <circle cx="5.5" cy="12.5" r="1.2" />
+      <circle cx="10.5" cy="12.5" r="1.2" />
+    </svg>
+  );
+}

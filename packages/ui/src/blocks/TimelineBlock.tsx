@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button, Icon, Input } from "../primitives.tsx";
+import { makeShortId } from "../ids.ts";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
 import {
   AnchorNotePin,
@@ -54,12 +55,8 @@ export function TimelineBlock({
         day: "numeric",
       });
     const detail = newDetail.trim();
-    const rand =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID().slice(0, 6)
-        : Math.random().toString(36).slice(2, 8);
     const ev = {
-      id: `ev_${rand}`,
+      id: makeShortId("ev"),
       at,
       title,
       ...(detail ? { detail } : {}),

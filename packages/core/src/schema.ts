@@ -2,6 +2,9 @@ import { z } from "zod";
 
 export const SCRATCHPAD_CHANNEL = "scratchpad:updated";
 
+/** Prefix for user-uploaded images stored under `<dataDir>/note-images/`. */
+export const NOTE_IMAGE_PREFIX = "note-images/";
+
 export interface ScratchpadUpdateSignal {
   threadId: string;
   revision: number;

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button } from "./primitives.tsx";
-import { Icon } from "./primitives.tsx";
+import { Button, DragGripSvg, Icon } from "./primitives.tsx";
 import { blockLabel } from "@arthurnw/scratchpad-core/format";
 import type {
   AnnotationAnchor,
@@ -68,24 +67,6 @@ interface BlockShellProps {
   onDragStartBlock?: (e: React.DragEvent<HTMLElement>) => void;
   onDragEndBlock?: () => void;
   children: ReactNode;
-}
-
-function DragGripSvg({ className = "size-3.5" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      fill="currentColor"
-      className={className}
-      aria-hidden="true"
-    >
-      <circle cx="5.5" cy="3.5" r="1.2" />
-      <circle cx="10.5" cy="3.5" r="1.2" />
-      <circle cx="5.5" cy="8" r="1.2" />
-      <circle cx="10.5" cy="8" r="1.2" />
-      <circle cx="5.5" cy="12.5" r="1.2" />
-      <circle cx="10.5" cy="12.5" r="1.2" />
-    </svg>
-  );
 }
 
 function WidthToggleSvg({ className = "size-3.5" }: { className?: string }) {
@@ -337,6 +318,50 @@ export function BlockShell({
       />
     ) : null;
 
+  function renderEditControls(compact: boolean) {
+    const btnSize = compact ? "size-5" : "size-6";
+    const iconSize = compact ? "size-3" : "size-3.5";
+    return (
+      <>
+        {editMode && onToggleWidth && (
+          <button
+            type="button"
+            onClick={onToggleWidth}
+            aria-pressed={block.width === "half"}
+            title={
+              block.width === "half"
+                ? "Switch to full width"
+                : "Switch to half width (2-column)"
+            }
+            aria-label={
+              block.width === "half"
+                ? "Switch to full width"
+                : "Switch to half width"
+            }
+            className={`inline-flex ${btnSize} items-center justify-center rounded transition-colors ${
+              block.width === "half"
+                ? "bg-primary/15 text-primary hover:bg-primary/20"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+            }`}
+          >
+            <WidthToggleSvg className={iconSize} />
+          </button>
+        )}
+        {editMode && onRemoveBlock && (
+          <button
+            type="button"
+            onClick={onRemoveBlock}
+            title="Delete block"
+            aria-label="Delete block"
+            className={`inline-flex ${btnSize} items-center justify-center rounded text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive`}
+          >
+            <Icon name="Trash2" className={iconSize} />
+          </button>
+        )}
+      </>
+    );
+  }
+
   if (variant === "compact") {
     const isFrameless =
       block.type === "markdown" && Boolean(block.frameless) && !block.title;
@@ -384,41 +409,7 @@ export function BlockShell({
               {badgeButton}
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              {editMode && onToggleWidth && (
-                <button
-                  type="button"
-                  onClick={onToggleWidth}
-                  aria-pressed={block.width === "half"}
-                  title={
-                    block.width === "half"
-                      ? "Switch to full width"
-                      : "Switch to half width (2-column)"
-                  }
-                  aria-label={
-                    block.width === "half"
-                      ? "Switch to full width"
-                      : "Switch to half width"
-                  }
-                  className={`inline-flex size-5 items-center justify-center rounded transition-colors ${
-                    block.width === "half"
-                      ? "bg-primary/15 text-primary hover:bg-primary/20"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                  }`}
-                >
-                  <WidthToggleSvg className="size-3" />
-                </button>
-              )}
-              {editMode && onRemoveBlock && (
-                <button
-                  type="button"
-                  onClick={onRemoveBlock}
-                  title="Delete block"
-                  aria-label="Delete block"
-                  className="inline-flex size-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                >
-                  <Icon name="Trash2" className="size-3" />
-                </button>
-              )}
+              {renderEditControls(true)}
               {!collapsed && headerActions}
               {!hasInternalNoteButton && (
                 <Button
@@ -625,41 +616,7 @@ export function BlockShell({
           {badgeButton}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {editMode && onToggleWidth && (
-            <button
-              type="button"
-              onClick={onToggleWidth}
-              aria-pressed={block.width === "half"}
-              title={
-                block.width === "half"
-                  ? "Switch to full width"
-                  : "Switch to half width (2-column)"
-              }
-              aria-label={
-                block.width === "half"
-                  ? "Switch to full width"
-                  : "Switch to half width"
-              }
-              className={`inline-flex size-6 items-center justify-center rounded transition-colors ${
-                block.width === "half"
-                  ? "bg-primary/15 text-primary hover:bg-primary/20"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              }`}
-            >
-              <WidthToggleSvg className="size-3.5" />
-            </button>
-          )}
-          {editMode && onRemoveBlock && (
-            <button
-              type="button"
-              onClick={onRemoveBlock}
-              title="Delete block"
-              aria-label="Delete block"
-              className="inline-flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-            >
-              <Icon name="Trash2" className="size-3.5" />
-            </button>
-          )}
+          {renderEditControls(false)}
           {!collapsed && headerActions}
           <Button
             type="button"

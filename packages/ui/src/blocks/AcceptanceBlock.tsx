@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button, Icon, Input } from "../primitives.tsx";
+import { makeShortId } from "../ids.ts";
 import type {
   AcceptanceStatus,
   AnnotationAnchor,
@@ -75,15 +76,11 @@ export function AcceptanceBlock({
     if (!onUpdateBlock) return;
     const trimmed = newCriterion.trim();
     if (!trimmed) return;
-    const rand =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID().slice(0, 6)
-        : Math.random().toString(36).slice(2, 8);
     onUpdateBlock({
       ...block,
       items: [
         ...block.items,
-        { id: `acc_${rand}`, criterion: trimmed, status: "pending" },
+        { id: makeShortId("acc"), criterion: trimmed, status: "pending" },
       ],
     });
     setNewCriterion("");

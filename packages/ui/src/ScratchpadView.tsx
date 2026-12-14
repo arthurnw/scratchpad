@@ -41,6 +41,15 @@ import {
   createStarterBlock,
   type UserCreatableBlockType,
 } from "./blockTemplates.ts";
+import {
+  BlockInsertDivider,
+  DropIndicatorLine,
+} from "./BlockInsertDivider.tsx";
+import {
+  computeCanvasDropSlot as computeBandDropSlot,
+  groupBlocksIntoBands,
+  type CanvasDropSlot,
+} from "./canvasBands.ts";
 import { attachTiltedDragGhost } from "./dragGhost.ts";
 import {
   STATUS_IDS,
@@ -157,202 +166,6 @@ function HighlighterSvg({ className = "size-3.5" }: { className?: string }) {
       <path d="m9 11-6 6v3h9l3-3" />
       <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
     </svg>
-  );
-}
-
-type CanvasBand =
-  | { kind: "full"; block: ScratchpadBlock; startIdx: number }
-  | {
-      kind: "half";
-      blocks: ScratchpadBlock[];
-      left: ScratchpadBlock[];
-      right: ScratchpadBlock[];
-      startIdx: number;
-      endIdx: number;
-    };
-
-type CanvasDropSlot =
-  | {
-      kind: "band";
-      bandBoundary: number;
-      insertBeforeBlockId: string | null;
-    }
-  | {
-      kind: "column";
-      bandIdx: number;
-      column: "left" | "right";
-      colSlotIdx: number;
-      insertBeforeBlockId: string | null;
-      isEmptyColumn: boolean;
-    };
-
-function groupBlocksIntoBands(blocks: ScratchpadBlock[]): CanvasBand[] {
-  const bands: CanvasBand[] = [];
-  let i = 0;
-  while (i < blocks.length) {
-    if (blocks[i].width !== "half") {
-      bands.push({ kind: "full", block: blocks[i], startIdx: i });
-      i += 1;
-    } else {
-      const startIdx = i;
-      const run: ScratchpadBlock[] = [];
-      while (i < blocks.length && blocks[i].width === "half") {
-        run.push(blocks[i]);
-        i += 1;
-      }
-      const left: ScratchpadBlock[] = [];
-      const right: ScratchpadBlock[] = [];
-      for (const item of run) {
-        if (item.column === "right") {
-          right.push(item);
-        } else {
-          left.push(item);
-        }
-      }
-      bands.push({
-        kind: "half",
-        blocks: run,
-        left,
-        right,
-        startIdx,
-        endIdx: i - 1,
-      });
-    }
-  }
-  return bands;
-}
-
-function DropIndicatorLine() {
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none my-1 h-0.5 w-full rounded-full bg-primary shadow-xs"
-    />
-  );
-}
-
-function BlockInsertDivider({
-  isOpen,
-  onToggle,
-  onClose,
-  onInsert,
-  tall = false,
-}: {
-  isOpen: boolean;
-  onToggle: () => void;
-  onClose: () => void;
-  onInsert: (type: UserCreatableBlockType) => void;
-  tall?: boolean;
-}) {
-  const [moreOpen, setMoreOpen] = useState(false);
-  const primaryBlocks = USER_CREATABLE_BLOCKS.filter((t) => t.primary);
-  const moreBlocks = USER_CREATABLE_BLOCKS.filter((t) => !t.primary);
-
-  useEffect(() => {
-    if (!isOpen) setMoreOpen(false);
-  }, [isOpen]);
-
-  if (isOpen) {
-    return (
-      <div className="flex items-center justify-center py-1">
-        <div className="relative inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-card p-1 text-xs shadow-sm">
-          {primaryBlocks.map((tpl) => (
-            <button
-              key={tpl.type}
-              type="button"
-              onClick={() => onInsert(tpl.type)}
-              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
-            >
-              <Icon
-                name={tpl.icon}
-                fallback={tpl.iconFallback}
-                className="size-3.5 text-muted-foreground"
-              />
-              <span>{tpl.label}</span>
-            </button>
-          ))}
-          {moreBlocks.length > 0 && (
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setMoreOpen((v) => !v)}
-                aria-expanded={moreOpen}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
-                  moreOpen
-                    ? "bg-muted text-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
-              >
-                <span>More</span>
-                <Icon
-                  name={moreOpen ? "ChevronUp" : "ChevronDown"}
-                  className="size-3"
-                />
-              </button>
-              {moreOpen && (
-                <div className="absolute right-0 top-8 z-40 w-48 rounded-lg border border-border bg-card p-1 text-xs text-card-foreground shadow-lg">
-                  {moreBlocks.map((tpl) => (
-                    <button
-                      key={tpl.type}
-                      type="button"
-                      onClick={() => {
-                        setMoreOpen(false);
-                        onInsert(tpl.type);
-                      }}
-                      className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted"
-                    >
-                      <Icon
-                        name={tpl.icon}
-                        fallback={tpl.iconFallback}
-                        className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
-                      />
-                      <span className="min-w-0">
-                        <span className="block font-medium text-foreground">
-                          {tpl.label}
-                        </span>
-                        <span className="block text-[10px] text-muted-foreground">
-                          {tpl.description}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-          <button
-            type="button"
-            aria-label="Cancel insert"
-            onClick={onClose}
-            className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <Icon name="X" className="size-3" />
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      className={`group/insert relative flex items-center justify-center ${
-        tall ? "h-5" : "h-3"
-      }`}
-    >
-      <div
-        aria-hidden="true"
-        className="h-px w-full bg-transparent transition-colors group-hover/insert:bg-primary/35"
-      />
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-label="Insert block here"
-        title="Insert block here"
-        className="absolute inline-flex size-5 items-center justify-center rounded-full border border-border/80 bg-card text-muted-foreground opacity-0 shadow-2xs transition-all hover:border-primary/50 hover:text-foreground group-hover/insert:opacity-100 focus:opacity-100"
-      >
-        <Icon name="Plus" className="size-3" />
-      </button>
-    </div>
   );
 }
 
@@ -1922,94 +1735,15 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
   ): CanvasDropSlot | null {
     const container = canvasContentRef.current;
     if (!container || !draggingBlockId || !draggingBlock) return null;
-    const bandEls = Array.from(
-      container.querySelectorAll<HTMLElement>("[data-scratchpad-band]"),
-    );
-    if (bandEls.length === 0) return null;
-
-    // 1. If dragging a half-width block over a half-width band, target the exact column + vertical slot
-    if (draggingBlock.width === "half") {
-      for (let bandIdx = 0; bandIdx < canvasBands.length; bandIdx += 1) {
-        const band = canvasBands[bandIdx];
-        if (band.kind !== "half") continue;
-        const bandEl = bandEls[bandIdx];
-        if (!bandEl) continue;
-        const bandRect = bandEl.getBoundingClientRect();
-        if (clientY >= bandRect.top && clientY <= bandRect.bottom) {
-          const column: "left" | "right" =
-            clientX < bandRect.left + bandRect.width / 2 ? "left" : "right";
-          const colBlocks = (column === "left" ? band.left : band.right).filter(
-            (b) => b.id !== draggingBlockId,
-          );
-          const nextAfterBandId =
-            visibleBlocks
-              .slice(band.endIdx + 1)
-              .find((b) => b.id !== draggingBlockId)?.id ?? null;
-
-          if (colBlocks.length === 0) {
-            return {
-              kind: "column",
-              bandIdx,
-              column,
-              colSlotIdx: 0,
-              insertBeforeBlockId: nextAfterBandId,
-              isEmptyColumn: true,
-            };
-          }
-
-          let colSlotIdx = colBlocks.length;
-          for (let k = 0; k < colBlocks.length; k += 1) {
-            const bEl = bandEl.querySelector<HTMLElement>(
-              `[data-scratchpad-block="${CSS.escape(colBlocks[k].id)}"]`,
-            );
-            if (!bEl) continue;
-            const r = bEl.getBoundingClientRect();
-            if (clientY < r.top + r.height / 2) {
-              colSlotIdx = k;
-              break;
-            }
-          }
-          const insertBeforeBlockId =
-            colSlotIdx < colBlocks.length
-              ? colBlocks[colSlotIdx].id
-              : nextAfterBandId;
-          return {
-            kind: "column",
-            bandIdx,
-            column,
-            colSlotIdx,
-            insertBeforeBlockId,
-            isEmptyColumn: false,
-          };
-        }
-      }
-    }
-
-    // 2. Otherwise snap to the nearest band boundary (zero dead zones between blocks)
-    let bandBoundary = canvasBands.length;
-    for (let bandIdx = 0; bandIdx < canvasBands.length; bandIdx += 1) {
-      const bandEl = bandEls[bandIdx];
-      if (!bandEl) continue;
-      const r = bandEl.getBoundingClientRect();
-      if (clientY < r.top + r.height / 2) {
-        bandBoundary = bandIdx;
-        break;
-      }
-    }
-    const startSearchIdx =
-      bandBoundary < canvasBands.length
-        ? canvasBands[bandBoundary].startIdx
-        : visibleBlocks.length;
-    const insertBeforeBlockId =
-      visibleBlocks
-        .slice(startSearchIdx)
-        .find((b) => b.id !== draggingBlockId)?.id ?? null;
-
-    return {
-      kind: "band",
-      bandBoundary,
-      insertBeforeBlockId,
-    };
+    return computeBandDropSlot({
+      container,
+      visibleBlocks,
+      canvasBands,
+      draggingBlockId,
+      draggingBlock,
+      clientX,
+      clientY,
+    });
   }
 
   async function handleCanvasDrop(slot: CanvasDropSlot) {

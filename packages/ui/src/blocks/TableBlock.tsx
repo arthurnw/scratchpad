@@ -1,7 +1,5 @@
 import { Fragment, useMemo, useState } from "react";
-import { Button } from "../primitives.tsx";
-import { Icon } from "../primitives.tsx";
-import { Input } from "../primitives.tsx";
+import { Button, DragGripSvg, Icon, Input } from "../primitives.tsx";
 import { attachTiltedDragGhost } from "../dragGhost.ts";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
 import {
@@ -459,19 +457,7 @@ export function TableBlock({
                         title="Drag to reorder row"
                         className="inline-flex cursor-grab items-center text-muted-foreground/50 hover:text-foreground active:cursor-grabbing"
                       >
-                        <svg
-                          viewBox="0 0 16 16"
-                          fill="currentColor"
-                          className="size-3"
-                          aria-hidden="true"
-                        >
-                          <circle cx="5.5" cy="4" r="1.2" />
-                          <circle cx="10.5" cy="4" r="1.2" />
-                          <circle cx="5.5" cy="8" r="1.2" />
-                          <circle cx="10.5" cy="8" r="1.2" />
-                          <circle cx="5.5" cy="12" r="1.2" />
-                          <circle cx="10.5" cy="12" r="1.2" />
-                        </svg>
+                        <DragGripSvg className="size-3" />
                       </span>
                     </td>
                   )}

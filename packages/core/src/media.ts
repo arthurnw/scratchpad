@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { NOTE_IMAGE_PREFIX } from "./schema.ts";
 
 export const IMAGE_MIME: Record<string, string> = {
   ".png": "image/png",
@@ -61,7 +62,7 @@ export function saveNoteImageDataUrl(
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const filename = `${randomUUID().slice(0, 12)}.${ext}`;
   fs.writeFileSync(path.join(dir, filename), bytes, { mode: 0o600 });
-  return { path: `note-images/${cleanId}/${filename}` };
+  return { path: `${NOTE_IMAGE_PREFIX}${cleanId}/${filename}` };
 }
 
 /**
@@ -72,7 +73,7 @@ export function readNoteImageFile(
   baseDir: string,
   relPath: string,
 ): { bytes: Buffer; mime: string } | null {
-  if (!relPath || relPath.includes("\0") || !relPath.startsWith("note-images/")) {
+  if (!relPath || relPath.includes("\0") || !relPath.startsWith(NOTE_IMAGE_PREFIX)) {
     return null;
   }
   const root = path.resolve(baseDir, "note-images");

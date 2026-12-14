@@ -138,7 +138,18 @@ function createInMemoryTransport(
       if (input.pageId && doc.pages) {
         const page = doc.pages.find((p) => p.id === input.pageId);
         if (page && !page.blockIds.includes(input.block.id)) {
-          page.blockIds.push(input.block.id);
+          if (input.afterBlockId) {
+            const pageAfterIdx = page.blockIds.indexOf(input.afterBlockId);
+            if (pageAfterIdx >= 0) {
+              page.blockIds.splice(pageAfterIdx + 1, 0, input.block.id);
+            } else {
+              page.blockIds.push(input.block.id);
+            }
+          } else if (input.position === "start") {
+            page.blockIds.unshift(input.block.id);
+          } else {
+            page.blockIds.push(input.block.id);
+          }
         }
       }
       return touch();

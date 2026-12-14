@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Button, Icon, Input } from "../primitives.tsx";
+import { Button, DragGripSvg, Icon, Input } from "../primitives.tsx";
 import { attachTiltedDragGhost } from "../dragGhost.ts";
+import { makeShortId } from "../ids.ts";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
 import {
   AnchorNotePin,
@@ -29,14 +30,6 @@ interface BoardBlockProps {
   ) => void;
   onUpdateBlock?: (next: BoardBlockData) => void;
   onAnnotate: (anchor: AnnotationAnchor) => void;
-}
-
-function makeShortId(prefix: string): string {
-  const rand =
-    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID().slice(0, 6)
-      : Math.random().toString(36).slice(2, 8);
-  return `${prefix}_${rand}`;
 }
 
 export function BoardBlock({
@@ -268,19 +261,7 @@ export function BoardBlock({
             >
               <div className="flex min-w-0 flex-1 items-center gap-1">
                 {canEditInline && block.columns.length > 1 && (
-                  <svg
-                    viewBox="0 0 16 16"
-                    fill="currentColor"
-                    className="size-3 shrink-0 text-muted-foreground/50"
-                    aria-hidden="true"
-                  >
-                    <circle cx="5.5" cy="4" r="1.2" />
-                    <circle cx="10.5" cy="4" r="1.2" />
-                    <circle cx="5.5" cy="8" r="1.2" />
-                    <circle cx="10.5" cy="8" r="1.2" />
-                    <circle cx="5.5" cy="12" r="1.2" />
-                    <circle cx="10.5" cy="12" r="1.2" />
-                  </svg>
+                  <DragGripSvg className="size-3 shrink-0 text-muted-foreground/50" />
                 )}
               {canEditInline && editingCol?.id === col.id ? (
                 <input

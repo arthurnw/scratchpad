@@ -8,10 +8,11 @@ import {
 } from "react";
 import { useScratchpadAdapter } from "../adapter.tsx";
 import { Button, Icon, Input } from "../primitives.tsx";
-import type {
-  AnnotationAnchor,
-  ScratchpadAnnotation,
-  ScratchpadBlock,
+import {
+  NOTE_IMAGE_PREFIX,
+  type AnnotationAnchor,
+  type ScratchpadAnnotation,
+  type ScratchpadBlock,
 } from "@arthurnw/scratchpad-core/schema";
 import { anchorKey, useAnnotationUi } from "../AnchorNotePin.tsx";
 
@@ -66,7 +67,7 @@ export function ImageBlock({
 
   const hasSrc = block.src.trim().length > 0;
   const url = hasSrc
-    ? block.src.startsWith("note-images/")
+    ? block.src.startsWith(NOTE_IMAGE_PREFIX)
       ? transport.resolveNoteImageUrl(block.src)
       : transport.resolveImageUrl(threadId, block.src)
     : "";

@@ -1,4 +1,5 @@
 import type { ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
+import { makeShortId } from "./ids.ts";
 
 export type UserCreatableBlockType =
   | "markdown"
@@ -22,11 +23,7 @@ export interface UserCreatableBlockTemplate {
 }
 
 function makeBlockId(prefix: string): string {
-  const rand =
-    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID().slice(0, 8)
-      : Math.random().toString(36).slice(2, 10);
-  return `${prefix}_${rand}`;
+  return makeShortId(prefix, 8);
 }
 
 export const USER_CREATABLE_BLOCKS: readonly UserCreatableBlockTemplate[] = [
