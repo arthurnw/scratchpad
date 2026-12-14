@@ -589,6 +589,25 @@ export function createHttpApp(
     return c.json(doc);
   });
 
+  app.post("/api/doc/:id/blocks/reorder", async (c) => {
+    const id = c.req.param("id");
+    const body = z
+      .object({
+        blockIds: z.array(z.string().min(1)).max(100),
+        pageId: z.string().min(1).max(120).optional(),
+      })
+      .parse(await c.req.json());
+    const source = c.req.query("source") === "agent" ? "agent" : "user";
+    const doc = ctx.store.reorderBlocks(
+      id,
+      body.blockIds,
+      body.pageId,
+      source === "agent",
+    );
+    emit(id, doc.revision, source, false);
+    return c.json(doc);
+  });
+
   app.delete("/api/doc/:id/blocks/:blockId", (c) => {
     const id = c.req.param("id");
     const source = c.req.query("source") === "user" ? "user" : "agent";

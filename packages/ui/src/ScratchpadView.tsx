@@ -48,6 +48,7 @@ import {
 import {
   EMPTY_FORMATS,
   applyWysiwygFormat,
+  isFormatSupported,
   readActiveFormats,
   type ActiveFormatState,
 } from "./wysiwyg.ts";
@@ -140,6 +141,71 @@ function PencilSvg({ className = "size-3.5" }: { className?: string }) {
   );
 }
 
+function BlockInsertDivider({
+  isOpen,
+  onToggle,
+  onClose,
+  onInsert,
+}: {
+  isOpen: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+  onInsert: (type: UserCreatableBlockType) => void;
+}) {
+  if (isOpen) {
+    return (
+      <div className="flex items-center justify-center gap-1.5 py-1">
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-xs shadow-sm">
+          <span className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            Insert
+          </span>
+          {USER_CREATABLE_BLOCKS.map((tpl) => (
+            <button
+              key={tpl.type}
+              type="button"
+              onClick={() => onInsert(tpl.type)}
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <Icon
+                name={tpl.icon}
+                fallback={tpl.iconFallback}
+                className="size-3 text-muted-foreground"
+              />
+              <span>{tpl.label}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            aria-label="Cancel insert"
+            onClick={onClose}
+            className="ml-0.5 inline-flex size-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <Icon name="X" className="size-3" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="group/insert relative flex h-3 items-center justify-center">
+      <div
+        aria-hidden="true"
+        className="h-px w-full bg-transparent transition-colors group-hover/insert:bg-primary/35"
+      />
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-label="Insert block here"
+        className="absolute inline-flex h-5 items-center gap-1 rounded-full border border-border/80 bg-card px-2 text-[10px] font-medium text-muted-foreground opacity-0 shadow-2xs transition-all hover:border-primary/50 hover:text-foreground group-hover/insert:opacity-100 focus:opacity-100"
+      >
+        <Icon name="Plus" className="size-2.5" />
+        <span>Insert</span>
+      </button>
+    </div>
+  );
+}
+
 interface ScratchpadViewProps {
   threadId: string;
   /** Optional host-provided controls rendered in the header rail (e.g. standalone session picker). */
@@ -204,6 +270,12 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
   const settingsRef = useRef<HTMLDivElement>(null);
   const [addBlockOpen, setAddBlockOpen] = useState(false);
   const addBlockRef = useRef<HTMLDivElement>(null);
+  const [openInsertSlot, setOpenInsertSlot] = useState<string | null>(null);
+  const [draggingBlockId, setDraggingBlockId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    blockId: string;
+    position: "before" | "after";
+  } | null>(null);
   const [justCreatedBlockId, setJustCreatedBlockId] = useState<string | null>(
     null,
   );
@@ -331,11 +403,16 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       return;
     }
     const sync = () => setActiveFormats(readActiveFormats());
+    sync();
     document.addEventListener("selectionchange", sync);
+    document.addEventListener("focusin", sync);
+    document.addEventListener("focusout", sync);
     window.addEventListener("keyup", sync);
     window.addEventListener("mouseup", sync);
     return () => {
       document.removeEventListener("selectionchange", sync);
+      document.removeEventListener("focusin", sync);
+      document.removeEventListener("focusout", sync);
       window.removeEventListener("keyup", sync);
       window.removeEventListener("mouseup", sync);
     };
@@ -398,6 +475,15 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [addBlockOpen]);
+
+  useEffect(() => {
+    if (!openInsertSlot) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenInsertSlot(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openInsertSlot]);
 
   useEffect(() => {
     if (!justCreatedBlockId) return;
@@ -636,17 +722,24 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
 
   async function handleInsertBlock(
     type: UserCreatableBlockType,
-    pageId?: string,
+    opts?: {
+      pageId?: string;
+      afterBlockId?: string;
+      position?: "start" | "end";
+    },
   ) {
     if (!transport.upsertBlock) return;
     try {
       const block = createStarterBlock(type);
       const next = await transport.upsertBlock(threadId, {
         block,
-        ...(pageId ? { pageId } : {}),
+        ...(opts?.pageId ? { pageId: opts.pageId } : {}),
+        ...(opts?.afterBlockId ? { afterBlockId: opts.afterBlockId } : {}),
+        ...(opts?.position ? { position: opts.position } : {}),
       });
       setDoc(next);
       setAddBlockOpen(false);
+      setOpenInsertSlot(null);
       setPresentMode(false);
       exitAreaAnnotateMode();
       setEditMode(true);
@@ -654,6 +747,20 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       void maybeAutoNotifyEdit(next);
     } catch (error) {
       onToastError("Could not add block", error);
+    }
+  }
+
+  async function handleReorderBlocks(
+    blockIds: string[],
+    pageId?: string,
+  ) {
+    if (!transport.reorderBlocks) return;
+    try {
+      const next = await transport.reorderBlocks(threadId, blockIds, pageId);
+      setDoc(next);
+      void maybeAutoNotifyEdit(next);
+    } catch (error) {
+      onToastError("Could not reorder blocks", error);
     }
   }
 
@@ -1464,6 +1571,14 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
         block.type === "chart" ||
         block.type === "compare");
 
+    const canDragBlock =
+      variant === "card" &&
+      editMode &&
+      !presentMode &&
+      !activeLayout &&
+      Boolean(transport.reorderBlocks) &&
+      visibleBlocks.length > 1;
+
     return (
       <BlockShell
         key={block.id}
@@ -1482,6 +1597,89 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
         }
         hideRectOverlays={presentMode}
         editMode={editMode && !presentMode}
+        draggableBlock={canDragBlock}
+        isDragging={draggingBlockId === block.id}
+        dropPosition={
+          dropTarget?.blockId === block.id && draggingBlockId !== block.id
+            ? dropTarget.position
+            : null
+        }
+        onDragStartBlock={(e) => {
+          const target = e.target as HTMLElement | null;
+          if (
+            target &&
+            (target.tagName === "INPUT" ||
+              target.tagName === "TEXTAREA" ||
+              target.tagName === "SELECT" ||
+              target.isContentEditable ||
+              target.closest("[contenteditable='true']"))
+          ) {
+            e.preventDefault();
+            return;
+          }
+          setDraggingBlockId(block.id);
+          setOpenInsertSlot(null);
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", block.id);
+          const host = e.currentTarget;
+          const rect = host.getBoundingClientRect();
+          const ghost = host.cloneNode(true) as HTMLElement;
+          ghost.style.position = "fixed";
+          ghost.style.top = "-9999px";
+          ghost.style.left = "-9999px";
+          ghost.style.width = `${rect.width}px`;
+          ghost.style.pointerEvents = "none";
+          ghost.style.transform = "rotate(1.75deg)";
+          ghost.style.boxShadow = "0 14px 32px rgba(0, 0, 0, 0.22)";
+          ghost.style.opacity = "0.95";
+          document.body.appendChild(ghost);
+          e.dataTransfer.setDragImage(
+            ghost,
+            Math.max(16, Math.min(rect.width - 16, e.clientX - rect.left)),
+            Math.max(12, Math.min(rect.height - 12, e.clientY - rect.top)),
+          );
+          requestAnimationFrame(() => ghost.remove());
+        }}
+        onDragOverBlock={(e) => {
+          if (!draggingBlockId || draggingBlockId === block.id) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          const rect = e.currentTarget.getBoundingClientRect();
+          const position: "before" | "after" =
+            e.clientY < rect.top + rect.height / 2 ? "before" : "after";
+          setDropTarget((cur) =>
+            cur?.blockId === block.id && cur.position === position
+              ? cur
+              : { blockId: block.id, position },
+          );
+        }}
+        onDragLeaveBlock={() => {
+          setDropTarget((cur) => (cur?.blockId === block.id ? null : cur));
+        }}
+        onDropBlock={(e) => {
+          e.preventDefault();
+          const sourceId = draggingBlockId;
+          const target = dropTarget;
+          setDraggingBlockId(null);
+          setDropTarget(null);
+          if (!sourceId || sourceId === block.id) return;
+          const ids = visibleBlocks.map((b) => b.id);
+          const fromIdx = ids.indexOf(sourceId);
+          if (fromIdx < 0) return;
+          ids.splice(fromIdx, 1);
+          const targetIdx = ids.indexOf(block.id);
+          if (targetIdx < 0) return;
+          const insertIdx =
+            target?.blockId === block.id && target.position === "after"
+              ? targetIdx + 1
+              : targetIdx;
+          ids.splice(insertIdx, 0, sourceId);
+          void handleReorderBlocks(ids, activePage?.id);
+        }}
+        onDragEndBlock={() => {
+          setDraggingBlockId(null);
+          setDropTarget(null);
+        }}
         onRenameTitle={
           transport.upsertBlock
             ? (nextTitle) =>
@@ -1730,7 +1928,9 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                       key={tpl.type}
                       type="button"
                       onClick={() =>
-                        void handleInsertBlock(tpl.type, activePage?.id)
+                        void handleInsertBlock(tpl.type, {
+                          pageId: activePage?.id,
+                        })
                       }
                       className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted"
                     >
@@ -2476,23 +2676,34 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                 { kind: "highlight", label: "Hi", title: "Highlight", cls: "border-b-2 border-amber-400/80" },
               ] as const
             ).map((btn) => {
-              const isActive = activeFormats[btn.kind];
+              const supported = isFormatSupported(activeFormats.target, btn.kind);
+              const isActive = supported && activeFormats[btn.kind];
               return (
                 <button
                   key={btn.kind}
                   type="button"
-                  title={btn.title}
+                  disabled={!supported}
+                  title={
+                    supported
+                      ? btn.title
+                      : activeFormats.target === "markdown"
+                        ? `${btn.title} (not available in Markdown)`
+                        : `${btn.title} (click into a Markdown or text block)`
+                  }
                   aria-pressed={isActive}
                   onMouseDown={(e) => {
-                    // Prevent losing focus/selection in the contentEditable element
+                    if (!supported) return;
+                    // Prevent losing focus/selection in the focused editor
                     e.preventDefault();
                     applyWysiwygFormat(btn.kind);
                     setActiveFormats(readActiveFormats());
                   }}
                   className={`flex h-6 min-w-6 items-center justify-center rounded px-1.5 text-[11px] transition-colors ${btn.cls} ${
-                    isActive
-                      ? "bg-primary/15 text-primary ring-1 ring-primary/35"
-                      : "text-foreground hover:bg-muted"
+                    !supported
+                      ? "cursor-not-allowed text-muted-foreground opacity-35"
+                      : isActive
+                        ? "bg-primary/15 text-primary ring-1 ring-primary/35"
+                        : "text-foreground hover:bg-muted"
                   }`}
                 >
                   {btn.label}
@@ -2661,7 +2872,9 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                     size="sm"
                     className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
                     onClick={() =>
-                      void handleInsertBlock(tpl.type, activePage?.id)
+                      void handleInsertBlock(tpl.type, {
+                        pageId: activePage?.id,
+                      })
                     }
                   >
                     <Icon name="Plus" className="size-3" />
@@ -2715,10 +2928,50 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               className={
                 presentMode
                   ? "relative mx-auto max-w-3xl space-y-5 px-8 py-8"
-                  : "relative mx-auto max-w-4xl space-y-4 px-5 py-4"
+                  : "relative mx-auto max-w-4xl space-y-1.5 px-5 py-3"
               }
             >
-            {visibleBlocks.map((block) => renderMountedBlock(block, "card"))}
+            {!presentMode && transport.upsertBlock && visibleBlocks.length > 0 && (
+              <BlockInsertDivider
+                isOpen={openInsertSlot === "__start__"}
+                onToggle={() =>
+                  setOpenInsertSlot((cur) =>
+                    cur === "__start__" ? null : "__start__",
+                  )
+                }
+                onClose={() => setOpenInsertSlot(null)}
+                onInsert={(type) =>
+                  void handleInsertBlock(type, {
+                    pageId: activePage?.id,
+                    position: "start",
+                  })
+                }
+              />
+            )}
+            {visibleBlocks.map((block, idx) => (
+              <div key={block.id} className="space-y-1">
+                {renderMountedBlock(block, "card")}
+                {!presentMode &&
+                  transport.upsertBlock &&
+                  idx < visibleBlocks.length - 1 && (
+                    <BlockInsertDivider
+                      isOpen={openInsertSlot === block.id}
+                      onToggle={() =>
+                        setOpenInsertSlot((cur) =>
+                          cur === block.id ? null : block.id,
+                        )
+                      }
+                      onClose={() => setOpenInsertSlot(null)}
+                      onInsert={(type) =>
+                        void handleInsertBlock(type, {
+                          pageId: activePage?.id,
+                          afterBlockId: block.id,
+                        })
+                      }
+                    />
+                  )}
+              </div>
+            ))}
 
             {!presentMode && transport.upsertBlock && (
               <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs text-muted-foreground">
@@ -2731,7 +2984,9 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                     size="sm"
                     className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
                     onClick={() =>
-                      void handleInsertBlock(tpl.type, activePage?.id)
+                      void handleInsertBlock(tpl.type, {
+                        pageId: activePage?.id,
+                      })
                     }
                   >
                     <Icon name="Plus" className="size-3" />

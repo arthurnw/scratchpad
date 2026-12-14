@@ -52,6 +52,11 @@ export interface ScratchpadTransport {
     sessionId: string,
     blockId: string,
   ): Promise<ScratchpadDocument | null>;
+  reorderBlocks?(
+    sessionId: string,
+    blockIds: string[],
+    pageId?: string,
+  ): Promise<ScratchpadDocument>;
   toggleChecklistItem(
     sessionId: string,
     blockId: string,

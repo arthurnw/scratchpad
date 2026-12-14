@@ -278,6 +278,27 @@ describe("Scratchpad HTTP REST API", () => {
         ),
       );
 
+      // Reorder blocks via HTTP API
+      await app.request("/api/doc/s1/blocks/m2?source=user", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "markdown", content: "Second" }),
+      });
+      const bReorder = await app.request("/api/doc/s1/blocks/reorder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ blockIds: ["m2", "m1"] }),
+      });
+      assert.equal(bReorder.status, 200);
+      const reorderedDoc = await bReorder.json();
+      assert.deepEqual(
+        reorderedDoc.blocks.map((b: { id: string }) => b.id),
+        ["m2", "m1"],
+      );
+      await app.request("/api/doc/s1/blocks/m2?source=user", {
+        method: "DELETE",
+      });
+
       // Task add + patch + filter
       const tAdd = await app.request("/api/doc/s1/tasks", {
         method: "POST",

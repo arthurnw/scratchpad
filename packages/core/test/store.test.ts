@@ -982,5 +982,32 @@ describe("ScratchpadStore", () => {
         e.summary.includes('Removed markdown block "Notes"'),
       ),
     );
+
+    // User reorders blocks (both top-level and per-page)
+    store.upsertBlock(
+      "thr_user_blocks",
+      {
+        block: { id: "md_2", type: "markdown", title: "Second", content: "2" },
+        pageId: "overview",
+      },
+      false,
+    );
+    const reorderedPage = store.reorderBlocks(
+      "thr_user_blocks",
+      ["md_2", "checklist_1"],
+      "overview",
+      false,
+    );
+    assert.deepEqual(reorderedPage.pages?.[0].blockIds, ["md_2", "checklist_1"]);
+    const reorderedAll = store.reorderBlocks(
+      "thr_user_blocks",
+      ["md_2", "checklist_1"],
+      undefined,
+      false,
+    );
+    assert.deepEqual(
+      reorderedAll.blocks.map((b) => b.id),
+      ["md_2", "checklist_1"],
+    );
   });
 });

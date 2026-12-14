@@ -55,6 +55,11 @@ function createHttpTransport(): ScratchpadTransport {
         `/api/doc/${encodeURIComponent(id)}/blocks/${encodeURIComponent(blockId)}?source=user`,
         { method: "DELETE" },
       ),
+    reorderBlocks: (id, blockIds, pageId) =>
+      apiJson(`/api/doc/${encodeURIComponent(id)}/blocks/reorder`, {
+        method: "POST",
+        body: JSON.stringify({ blockIds, ...(pageId ? { pageId } : {}) }),
+      }),
     toggleChecklistItem: (id, blockId, itemId, status) =>
       apiJson(`/api/doc/${encodeURIComponent(id)}/checklist/toggle`, {
         method: "POST",

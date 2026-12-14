@@ -155,6 +155,29 @@ function createInMemoryTransport(
       }
       return touch();
     },
+    reorderBlocks: async (_id, blockIds, pageId) => {
+      if (pageId && doc.pages) {
+        const page = doc.pages.find((p) => p.id === pageId);
+        if (page) {
+          const present = new Set(page.blockIds);
+          const ordered = blockIds.filter((id) => present.has(id));
+          for (const id of page.blockIds) {
+            if (!ordered.includes(id)) ordered.push(id);
+          }
+          page.blockIds = ordered;
+        }
+      } else {
+        const byId = new Map(doc.blocks.map((b) => [b.id, b]));
+        const ordered = blockIds
+          .map((id) => byId.get(id))
+          .filter((b): b is ScratchpadDocument["blocks"][number] => Boolean(b));
+        for (const b of doc.blocks) {
+          if (!ordered.some((o) => o.id === b.id)) ordered.push(b);
+        }
+        doc.blocks = ordered;
+      }
+      return touch();
+    },
     toggleChecklistItem: async (_id, blockId, itemId, status) => {
       doc.blocks = doc.blocks.map((b) =>
         b.id === blockId && b.type === "checklist"

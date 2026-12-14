@@ -735,6 +735,7 @@ try {
   scratchpad block set <BLOCK_ID> [-s SESSION] (--data '<json>' | --file <path|->)
   scratchpad block check <BLOCK_ID> <ITEM_ID> --status <todo|in_progress|done|blocked> [-s SESSION] [--json]
   scratchpad block pick <BLOCK_ID> <QUESTION_ID> [--option ID]... [--other TEXT] [--clear] [-s SESSION] [--json]
+  scratchpad block reorder <BLOCK_ID>... [--page ID] [-s SESSION] [--json]
   scratchpad block rm <BLOCK_ID> [-s SESSION]`);
         break;
       }
@@ -864,6 +865,19 @@ try {
               : `Cleared "${blockId}/${questionId}" (rev ${updated.revision}).`,
           );
         }
+        break;
+      }
+      if (sub === "reorder") {
+        if (args.length === 0) {
+          fail(
+            "Provide at least one <BLOCK_ID>.",
+            "Usage: scratchpad block reorder <BLOCK_ID>... [--page ID] [-s SESSION]",
+          );
+        }
+        const pageId = strFlag(parsed, "page");
+        const updated = ctx.store.reorderBlocks(sessionId, args, pageId, true);
+        if (asJson) printJson(updated.blocks.map((b) => b.id));
+        else console.log(`Reordered blocks (rev ${updated.revision}).`);
         break;
       }
       if (sub === "rm") {

@@ -60,7 +60,34 @@ interface BlockShellProps {
   /** When true and onRenameTitle is set, clicking the title edits it inline */
   editMode?: boolean;
   onRenameTitle?: (title: string) => void;
+  /** Drag-to-reorder support */
+  draggableBlock?: boolean;
+  isDragging?: boolean;
+  dropPosition?: "before" | "after" | null;
+  onDragStartBlock?: (e: React.DragEvent<HTMLElement>) => void;
+  onDragOverBlock?: (e: React.DragEvent<HTMLElement>) => void;
+  onDragLeaveBlock?: () => void;
+  onDropBlock?: (e: React.DragEvent<HTMLElement>) => void;
+  onDragEndBlock?: () => void;
   children: ReactNode;
+}
+
+function DragGripSvg({ className = "size-3.5" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle cx="5.5" cy="3.5" r="1.2" />
+      <circle cx="10.5" cy="3.5" r="1.2" />
+      <circle cx="5.5" cy="8" r="1.2" />
+      <circle cx="10.5" cy="8" r="1.2" />
+      <circle cx="5.5" cy="12.5" r="1.2" />
+      <circle cx="10.5" cy="12.5" r="1.2" />
+    </svg>
+  );
 }
 
 export function BlockShell({
@@ -86,6 +113,14 @@ export function BlockShell({
   hideRectOverlays = false,
   editMode = false,
   onRenameTitle,
+  draggableBlock = false,
+  isDragging = false,
+  dropPosition = null,
+  onDragStartBlock,
+  onDragOverBlock,
+  onDragLeaveBlock,
+  onDropBlock,
+  onDragEndBlock,
   children,
 }: BlockShellProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
@@ -420,10 +455,32 @@ export function BlockShell({
     <section
       data-scratchpad-block={block.id}
       data-collapsed={collapsed ? "true" : undefined}
-      className={`group/block relative rounded-lg border border-border bg-card text-card-foreground shadow-2xs transition-shadow ${
+      draggable={draggableBlock}
+      onDragStart={draggableBlock ? onDragStartBlock : undefined}
+      onDragOver={draggableBlock ? onDragOverBlock : undefined}
+      onDragLeave={draggableBlock ? onDragLeaveBlock : undefined}
+      onDrop={draggableBlock ? onDropBlock : undefined}
+      onDragEnd={draggableBlock ? onDragEndBlock : undefined}
+      className={`group/block relative rounded-lg border border-border bg-card text-card-foreground shadow-2xs transition-all duration-150 ${
         justUpdated ? "scratchpad-block-updated" : ""
-      } ${collapsed ? "opacity-80 hover:opacity-100" : ""}`}
+      } ${collapsed ? "opacity-80 hover:opacity-100" : ""} ${
+        isDragging
+          ? "rotate-[1.25deg] scale-[0.985] opacity-45 ring-1 ring-primary/40 shadow-md"
+          : ""
+      }`}
     >
+      {dropPosition === "before" && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-2 inset-x-1 z-20 h-0.5 rounded-full bg-primary shadow-xs"
+        />
+      )}
+      {dropPosition === "after" && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-2 inset-x-1 z-20 h-0.5 rounded-full bg-primary shadow-xs"
+        />
+      )}
       <div
         className={`flex items-center justify-between gap-2 bg-muted/20 px-3 py-1.5 ${
           collapsed
@@ -432,6 +489,15 @@ export function BlockShell({
         }`}
       >
         <div className="flex min-w-0 items-center gap-1.5">
+          {draggableBlock && (
+            <span
+              title="Drag to reorder block"
+              aria-label="Drag to reorder block"
+              className="inline-flex shrink-0 cursor-grab items-center text-muted-foreground/60 transition-colors hover:text-foreground active:cursor-grabbing"
+            >
+              <DragGripSvg className="size-3.5" />
+            </span>
+          )}
           {editMode && onRenameTitle ? (
             renderEditableTitle()
           ) : isCollapsible ? (

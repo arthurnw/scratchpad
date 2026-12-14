@@ -81,6 +81,7 @@ export function MarkdownBlock({
       <div className="space-y-1.5">
         <textarea
           autoFocus={autoFocus}
+          data-scratchpad-markdown-editor="true"
           rows={Math.max(3, Math.min(12, draft.split("\n").length + 1))}
           value={draft}
           placeholder="Write markdown…"

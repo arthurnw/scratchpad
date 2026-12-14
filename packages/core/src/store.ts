@@ -1113,6 +1113,82 @@ export class ScratchpadStore {
     });
   }
 
+  reorderBlocks(
+    threadId: string,
+    blockIds: string[],
+    pageId?: string,
+    byAgent = false,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) {
+      throw new Error(`Scratchpad not found for thread ${threadId}`);
+    }
+
+    let nextBlocks = [...existing.blocks];
+    let nextPages = existing.pages
+      ? existing.pages.map((p) => ({ ...p, blockIds: [...p.blockIds] }))
+      : undefined;
+
+    if (pageId && nextPages) {
+      const targetPage = nextPages.find((p) => p.id === pageId);
+      if (targetPage) {
+        const present = new Set(targetPage.blockIds);
+        const ordered: string[] = [];
+        const seen = new Set<string>();
+        for (const id of blockIds) {
+          if (present.has(id) && !seen.has(id)) {
+            ordered.push(id);
+            seen.add(id);
+          }
+        }
+        for (const id of targetPage.blockIds) {
+          if (!seen.has(id)) ordered.push(id);
+        }
+        targetPage.blockIds = ordered;
+      }
+    } else {
+      const byId = new Map(existing.blocks.map((b) => [b.id, b]));
+      const ordered: ScratchpadBlock[] = [];
+      const seen = new Set<string>();
+      for (const id of blockIds) {
+        const block = byId.get(id);
+        if (block && !seen.has(id)) {
+          ordered.push(block);
+          seen.add(id);
+        }
+      }
+      for (const b of existing.blocks) {
+        if (!seen.has(b.id)) ordered.push(b);
+      }
+      nextBlocks = ordered;
+    }
+
+    const pendingEdits = byAgent
+      ? existing.pendingEdits ?? []
+      : this.pushEdit(
+          existing,
+          {
+            target: pageId ? `page:${pageId}` : "__canvas__",
+            summary: pageId
+              ? `Reordered blocks on tab "${pageId}"`
+              : "Reordered blocks",
+          },
+          pageId ? `blocks-reorder:${pageId}` : "blocks-reorder",
+        );
+
+    const revision = existing.revision + 1;
+    return this.save({
+      ...existing,
+      ...(nextPages !== undefined ? { pages: nextPages } : {}),
+      blocks: nextBlocks,
+      pendingEdits,
+      revision,
+      updatedAt: new Date().toISOString(),
+      lastAgentReadRevision: byAgent ? revision : existing.lastAgentReadRevision,
+      userMutatedSinceAgentRead: byAgent ? false : true,
+    });
+  }
+
   private pushEdit(
     existing: ScratchpadDocument,
     edit: Omit<ScratchpadPendingEdit, "id" | "createdAt" | "coalesceKey">,
