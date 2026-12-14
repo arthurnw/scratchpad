@@ -60,6 +60,8 @@ interface BlockShellProps {
   /** When true and onRenameTitle is set, clicking the title edits it inline */
   editMode?: boolean;
   onRenameTitle?: (title: string) => void;
+  onToggleWidth?: () => void;
+  onRemoveBlock?: () => void;
   /** Drag-to-reorder support */
   draggableBlock?: boolean;
   isDragging?: boolean;
@@ -90,6 +92,48 @@ function DragGripSvg({ className = "size-3.5" }: { className?: string }) {
   );
 }
 
+function WidthToggleSvg({
+  isHalf,
+  className = "size-3.5",
+}: {
+  isHalf: boolean;
+  className?: string;
+}) {
+  if (isHalf) {
+    // Show full-width icon (click to expand to full width)
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={className}
+        aria-hidden="true"
+      >
+        <rect x="2" y="3" width="12" height="10" rx="1.5" />
+      </svg>
+    );
+  }
+  // Show split 2-column icon (click to shrink to half width)
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="2" y="3" width="5" height="10" rx="1.2" />
+      <rect x="9" y="3" width="5" height="10" rx="1.2" />
+    </svg>
+  );
+}
+
 export function BlockShell({
   threadId,
   block,
@@ -113,6 +157,8 @@ export function BlockShell({
   hideRectOverlays = false,
   editMode = false,
   onRenameTitle,
+  onToggleWidth,
+  onRemoveBlock,
   draggableBlock = false,
   isDragging = false,
   dropPosition = null,
@@ -465,7 +511,7 @@ export function BlockShell({
         justUpdated ? "scratchpad-block-updated" : ""
       } ${collapsed ? "opacity-80 hover:opacity-100" : ""} ${
         isDragging
-          ? "rotate-[1.25deg] scale-[0.985] opacity-45 ring-1 ring-primary/40 shadow-md"
+          ? "rotate-[2.5deg] scale-[0.985] opacity-35 ring-1 ring-primary/30"
           : ""
       }`}
     >
@@ -535,6 +581,46 @@ export function BlockShell({
           {badgeButton}
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {editMode && onToggleWidth && (
+            <button
+              type="button"
+              onClick={onToggleWidth}
+              title={
+                block.width === "half"
+                  ? "Switch to full width"
+                  : "Switch to half width (2-column)"
+              }
+              aria-label={
+                block.width === "half"
+                  ? "Switch to full width"
+                  : "Switch to half width"
+              }
+              className={`inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] transition-colors ${
+                block.width === "half"
+                  ? "bg-primary/10 text-primary hover:bg-primary/15"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              }`}
+            >
+              <WidthToggleSvg
+                isHalf={block.width === "half"}
+                className="size-3.5"
+              />
+              <span className="hidden sm:inline">
+                {block.width === "half" ? "Half" : "Full"}
+              </span>
+            </button>
+          )}
+          {editMode && onRemoveBlock && (
+            <button
+              type="button"
+              onClick={onRemoveBlock}
+              title="Delete block"
+              aria-label="Delete block"
+              className="inline-flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+            >
+              <Icon name="Trash2" className="size-3.5" />
+            </button>
+          )}
           {!collapsed && headerActions}
           <Button
             type="button"

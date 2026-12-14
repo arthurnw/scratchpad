@@ -1623,22 +1623,29 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
           e.dataTransfer.setData("text/plain", block.id);
           const host = e.currentTarget;
           const rect = host.getBoundingClientRect();
+          const pad = 28;
+          const wrapper = document.createElement("div");
+          wrapper.style.position = "fixed";
+          wrapper.style.top = "-9999px";
+          wrapper.style.left = "-9999px";
+          wrapper.style.padding = `${pad}px`;
+          wrapper.style.pointerEvents = "none";
           const ghost = host.cloneNode(true) as HTMLElement;
-          ghost.style.position = "fixed";
-          ghost.style.top = "-9999px";
-          ghost.style.left = "-9999px";
           ghost.style.width = `${rect.width}px`;
-          ghost.style.pointerEvents = "none";
-          ghost.style.transform = "rotate(1.75deg)";
-          ghost.style.boxShadow = "0 14px 32px rgba(0, 0, 0, 0.22)";
-          ghost.style.opacity = "0.95";
-          document.body.appendChild(ghost);
+          ghost.style.margin = "0";
+          ghost.style.transform = "rotate(4deg)";
+          ghost.style.boxShadow = "none";
+          ghost.style.opacity = "0.72";
+          wrapper.appendChild(ghost);
+          const mountRoot =
+            host.closest("[data-scratchpad-root]") ?? document.body;
+          mountRoot.appendChild(wrapper);
           e.dataTransfer.setDragImage(
-            ghost,
-            Math.max(16, Math.min(rect.width - 16, e.clientX - rect.left)),
-            Math.max(12, Math.min(rect.height - 12, e.clientY - rect.top)),
+            wrapper,
+            pad + Math.max(16, Math.min(rect.width - 16, e.clientX - rect.left)),
+            pad + Math.max(12, Math.min(rect.height - 12, e.clientY - rect.top)),
           );
-          requestAnimationFrame(() => ghost.remove());
+          requestAnimationFrame(() => wrapper.remove());
         }}
         onDragOverBlock={(e) => {
           if (!draggingBlockId || draggingBlockId === block.id) return;
@@ -1687,6 +1694,20 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                   ...block,
                   ...(nextTitle ? { title: nextTitle } : { title: undefined }),
                 })
+            : undefined
+        }
+        onToggleWidth={
+          transport.upsertBlock && variant === "card" && !activeLayout
+            ? () =>
+                void handleUpdateBlock({
+                  ...block,
+                  width: block.width === "half" ? "full" : "half",
+                })
+            : undefined
+        }
+        onRemoveBlock={
+          transport.removeBlock
+            ? () => void handleRemoveBlock(block.id)
             : undefined
         }
         headerActions={
@@ -2927,29 +2948,36 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               ref={canvasContentRef}
               className={
                 presentMode
-                  ? "relative mx-auto max-w-3xl space-y-5 px-8 py-8"
-                  : "relative mx-auto max-w-4xl space-y-1.5 px-5 py-3"
+                  ? "relative mx-auto grid max-w-3xl grid-cols-1 gap-x-4 gap-y-5 px-8 py-8 sm:grid-cols-2"
+                  : "relative mx-auto grid max-w-4xl grid-cols-1 gap-x-3 gap-y-1.5 px-5 py-3 sm:grid-cols-2"
               }
             >
             {!presentMode && transport.upsertBlock && visibleBlocks.length > 0 && (
-              <BlockInsertDivider
-                isOpen={openInsertSlot === "__start__"}
-                onToggle={() =>
-                  setOpenInsertSlot((cur) =>
-                    cur === "__start__" ? null : "__start__",
-                  )
-                }
-                onClose={() => setOpenInsertSlot(null)}
-                onInsert={(type) =>
-                  void handleInsertBlock(type, {
-                    pageId: activePage?.id,
-                    position: "start",
-                  })
-                }
-              />
+              <div className="sm:col-span-2">
+                <BlockInsertDivider
+                  isOpen={openInsertSlot === "__start__"}
+                  onToggle={() =>
+                    setOpenInsertSlot((cur) =>
+                      cur === "__start__" ? null : "__start__",
+                    )
+                  }
+                  onClose={() => setOpenInsertSlot(null)}
+                  onInsert={(type) =>
+                    void handleInsertBlock(type, {
+                      pageId: activePage?.id,
+                      position: "start",
+                    })
+                  }
+                />
+              </div>
             )}
             {visibleBlocks.map((block, idx) => (
-              <div key={block.id} className="space-y-1">
+              <div
+                key={block.id}
+                className={`space-y-1 ${
+                  block.width === "half" ? "sm:col-span-1" : "sm:col-span-2"
+                }`}
+              >
                 {renderMountedBlock(block, "card")}
                 {!presentMode &&
                   transport.upsertBlock &&
@@ -2974,7 +3002,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             ))}
 
             {!presentMode && transport.upsertBlock && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs text-muted-foreground sm:col-span-2">
                 <span className="text-[11px]">Add block:</span>
                 {USER_CREATABLE_BLOCKS.map((tpl) => (
                   <Button
@@ -2997,7 +3025,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             )}
 
             {annotationMode === "inline" && hasVisibleOrphans && (
-              <section className="overflow-hidden rounded-lg border border-dashed border-border bg-muted/20">
+              <section className="overflow-hidden rounded-lg border border-dashed border-border bg-muted/20 sm:col-span-2">
                 <div className="border-b border-border/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
                   Notes from removed blocks
                 </div>
