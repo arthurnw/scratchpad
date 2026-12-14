@@ -334,29 +334,23 @@ function BlockInsertDivider({
 
   return (
     <div
-      className={`group/insert relative z-10 flex items-center justify-center ${
-        tall ? "h-5" : "h-0"
+      className={`group/insert relative flex items-center justify-center ${
+        tall ? "h-5" : "h-3"
       }`}
     >
       <div
-        className={`flex w-full items-center justify-center ${
-          tall ? "h-5" : "absolute inset-x-0 -top-2 h-4"
-        }`}
+        aria-hidden="true"
+        className="h-px w-full bg-transparent transition-colors group-hover/insert:bg-primary/35"
+      />
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-label="Insert block here"
+        title="Insert block here"
+        className="absolute inline-flex size-5 items-center justify-center rounded-full border border-border/80 bg-card text-muted-foreground opacity-0 shadow-2xs transition-all hover:border-primary/50 hover:text-foreground group-hover/insert:opacity-100 focus:opacity-100"
       >
-        <div
-          aria-hidden="true"
-          className="h-px w-full bg-transparent transition-colors group-hover/insert:bg-primary/35"
-        />
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-label="Insert block here"
-          title="Insert block here"
-          className="absolute inline-flex size-5 items-center justify-center rounded-full border border-border/80 bg-card text-muted-foreground opacity-0 shadow-2xs transition-all hover:border-primary/50 hover:text-foreground group-hover/insert:opacity-100 focus:opacity-100"
-        >
-          <Icon name="Plus" className="size-3" />
-        </button>
-      </div>
+        <Icon name="Plus" className="size-3" />
+      </button>
     </div>
   );
 }
@@ -3237,7 +3231,9 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               className={
                 presentMode
                   ? "relative mx-auto max-w-3xl space-y-5 px-8 py-8"
-                  : "relative mx-auto max-w-4xl space-y-4 px-5 py-4"
+                  : editMode
+                    ? "relative mx-auto max-w-4xl space-y-1.5 px-5 py-3"
+                    : "relative mx-auto max-w-4xl space-y-4 px-5 py-4"
               }
             >
             {dropSlot?.kind === "band" && dropSlot.bandBoundary === 0 && (
@@ -3248,23 +3244,21 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               !draggingBlockId &&
               transport.upsertBlock &&
               visibleBlocks.length > 0 && (
-                <div className={openInsertSlot === "__start__" ? "" : "-mb-4"}>
-                  <BlockInsertDivider
-                    isOpen={openInsertSlot === "__start__"}
-                    onToggle={() =>
-                      setOpenInsertSlot((cur) =>
-                        cur === "__start__" ? null : "__start__",
-                      )
-                    }
-                    onClose={() => setOpenInsertSlot(null)}
-                    onInsert={(type) =>
-                      void handleInsertBlock(type, {
-                        pageId: activePage?.id,
-                        position: "start",
-                      })
-                    }
-                  />
-                </div>
+                <BlockInsertDivider
+                  isOpen={openInsertSlot === "__start__"}
+                  onToggle={() =>
+                    setOpenInsertSlot((cur) =>
+                      cur === "__start__" ? null : "__start__",
+                    )
+                  }
+                  onClose={() => setOpenInsertSlot(null)}
+                  onInsert={(type) =>
+                    void handleInsertBlock(type, {
+                      pageId: activePage?.id,
+                      position: "start",
+                    })
+                  }
+                />
               )}
 
             {canvasBands.map((band, bandIdx) => {
@@ -3359,7 +3353,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                     !draggingBlockId &&
                     transport.upsertBlock &&
                     bandIdx < canvasBands.length - 1 && (
-                      <div className="mt-2 -mb-2">
+                      <div className="pt-1">
                         <BlockInsertDivider
                           isOpen={openInsertSlot === lastBlockIdInBand}
                           onToggle={() =>

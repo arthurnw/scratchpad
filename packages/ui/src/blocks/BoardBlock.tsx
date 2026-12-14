@@ -48,6 +48,8 @@ export function BoardBlock({
   const annotationUi = useAnnotationUi();
   const [dragCardId, setDragCardId] = useState<string | null>(null);
   const [overColId, setOverColId] = useState<string | null>(null);
+  const [dragColId, setDragColId] = useState<string | null>(null);
+  const [overDragColId, setOverDragColId] = useState<string | null>(null);
   const [addingColId, setAddingColId] = useState<string | null>(null);
   const [newCardTitle, setNewCardTitle] = useState("");
   const [editingCol, setEditingCol] = useState<{ id: string; title: string } | null>(
@@ -147,6 +149,8 @@ export function BoardBlock({
     >
       {block.columns.map((col, colIdx) => {
         const isOver = overColId === col.id && dragCardId !== null;
+        const isColDropTarget =
+          overDragColId === col.id && dragColId !== null && dragColId !== col.id;
         const prevCol = colIdx > 0 ? block.columns[colIdx - 1] : null;
         const nextCol =
           colIdx < block.columns.length - 1 ? block.columns[colIdx + 1] : null;
@@ -154,28 +158,87 @@ export function BoardBlock({
           <div
             key={col.id}
             onDragOver={(e) => {
+              if (dragColId && dragColId !== col.id) {
+                e.preventDefault();
+                e.stopPropagation();
+                setOverDragColId(col.id);
+                return;
+              }
               if (!dragCardId) return;
               e.preventDefault();
+              e.stopPropagation();
               setOverColId(col.id);
             }}
             onDragLeave={() => {
               if (overColId === col.id) setOverColId(null);
+              if (overDragColId === col.id) setOverDragColId(null);
             }}
             onDrop={(e) => {
-              e.preventDefault();
+              if (dragColId && dragColId !== col.id && onUpdateBlock) {
+                e.preventDefault();
+                e.stopPropagation();
+                const cols = [...block.columns];
+                const from = cols.findIndex((c) => c.id === dragColId);
+                const to = cols.findIndex((c) => c.id === col.id);
+                if (from >= 0 && to >= 0) {
+                  const [moved] = cols.splice(from, 1);
+                  cols.splice(to, 0, moved);
+                  onUpdateBlock({ ...block, columns: cols });
+                }
+                setDragColId(null);
+                setOverDragColId(null);
+                return;
+              }
               if (dragCardId) {
+                e.preventDefault();
+                e.stopPropagation();
                 onMoveCard(dragCardId, col.id);
               }
               setDragCardId(null);
               setOverColId(null);
             }}
-            className={`flex min-w-52 flex-1 flex-col rounded-lg border p-2.5 transition-colors ${
-              isOver
-                ? "border-primary bg-primary/5"
+            className={`flex min-w-52 flex-1 flex-col rounded-lg border p-2.5 transition-all ${
+              isOver || isColDropTarget
+                ? "border-primary bg-primary/5 ring-1 ring-primary/30"
                 : "border-border/70 bg-muted/30"
-            }`}
+            } ${dragColId === col.id ? "opacity-45" : ""}`}
           >
-            <div className="group/bcol mb-2 flex items-center justify-between gap-2 px-0.5">
+            <div
+              draggable={Boolean(canEditInline && block.columns.length > 1 && !editingCol)}
+              onDragStart={(e) => {
+                if (!canEditInline || block.columns.length <= 1 || editingCol) return;
+                e.stopPropagation();
+                setDragColId(col.id);
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", col.id);
+              }}
+              onDragEnd={(e) => {
+                e.stopPropagation();
+                setDragColId(null);
+                setOverDragColId(null);
+              }}
+              className={`group/bcol mb-2 flex items-center justify-between gap-2 px-0.5 ${
+                canEditInline && block.columns.length > 1
+                  ? "cursor-grab active:cursor-grabbing"
+                  : ""
+              }`}
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-1">
+                {canEditInline && block.columns.length > 1 && (
+                  <svg
+                    viewBox="0 0 16 16"
+                    fill="currentColor"
+                    className="size-3 shrink-0 text-muted-foreground/50"
+                    aria-hidden="true"
+                  >
+                    <circle cx="5.5" cy="4" r="1.2" />
+                    <circle cx="10.5" cy="4" r="1.2" />
+                    <circle cx="5.5" cy="8" r="1.2" />
+                    <circle cx="10.5" cy="8" r="1.2" />
+                    <circle cx="5.5" cy="12" r="1.2" />
+                    <circle cx="10.5" cy="12" r="1.2" />
+                  </svg>
+                )}
               {canEditInline && editingCol?.id === col.id ? (
                 <input
                   autoFocus
@@ -215,6 +278,7 @@ export function BoardBlock({
                   {col.title}
                 </span>
               )}
+              </div>
               <div className="flex shrink-0 items-center gap-1">
                 <span className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
                   {col.cards.length}
@@ -250,8 +314,12 @@ export function BoardBlock({
                   key={card.id}
                   data-scratchpad-anchor={anchorKey(cardAnchor)}
                   draggable
-                  onDragStart={() => setDragCardId(card.id)}
-                  onDragEnd={() => {
+                  onDragStart={(e) => {
+                    e.stopPropagation();
+                    setDragCardId(card.id);
+                  }}
+                  onDragEnd={(e) => {
+                    e.stopPropagation();
                     setDragCardId(null);
                     setOverColId(null);
                   }}

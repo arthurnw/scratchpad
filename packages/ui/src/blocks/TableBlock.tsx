@@ -85,6 +85,21 @@ export function TableBlock({
     key: string;
     label: string;
   } | null>(null);
+  const [dragColKey, setDragColKey] = useState<string | null>(null);
+  const [overColKey, setOverColKey] = useState<string | null>(null);
+  const [dragRowIdx, setDragRowIdx] = useState<number | null>(null);
+  const [overRowIdx, setOverRowIdx] = useState<number | null>(null);
+
+  const canReorderCols = Boolean(
+    editMode && onUpdateColumns && block.columns.length > 1,
+  );
+  const canReorderRows = Boolean(
+    editMode &&
+      onUpdateColumns &&
+      block.rows.length > 1 &&
+      !sortKey &&
+      !query.trim(),
+  );
 
   const searchable = block.searchable ?? block.rows.length > 8;
   const sortable = block.sortable ?? true;
@@ -150,19 +165,65 @@ export function TableBlock({
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr className="border-b border-border/60 bg-muted/40">
+              {canReorderRows && <th className="w-6 px-1" />}
               {block.columns.map((col) => {
                 const isEditingHeader =
                   editMode && onUpdateColumns && editingCol?.key === col.key;
+                const isColDropTarget =
+                  overColKey === col.key &&
+                  dragColKey !== null &&
+                  dragColKey !== col.key;
                 return (
                   <th
                     key={col.key}
-                    className={`group/col px-2.5 py-1.5 font-medium text-muted-foreground ${
+                    draggable={canReorderCols && !isEditingHeader}
+                    onDragStart={(e) => {
+                      if (!canReorderCols || isEditingHeader) return;
+                      e.stopPropagation();
+                      setDragColKey(col.key);
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", col.key);
+                    }}
+                    onDragOver={(e) => {
+                      if (!dragColKey || dragColKey === col.key) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setOverColKey(col.key);
+                    }}
+                    onDragLeave={() => {
+                      if (overColKey === col.key) setOverColKey(null);
+                    }}
+                    onDrop={(e) => {
+                      if (!dragColKey || dragColKey === col.key || !onUpdateColumns) {
+                        return;
+                      }
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const cols = [...block.columns];
+                      const from = cols.findIndex((c) => c.key === dragColKey);
+                      const to = cols.findIndex((c) => c.key === col.key);
+                      if (from >= 0 && to >= 0) {
+                        const [moved] = cols.splice(from, 1);
+                        cols.splice(to, 0, moved);
+                        onUpdateColumns(cols, block.rows);
+                      }
+                      setDragColKey(null);
+                      setOverColKey(null);
+                    }}
+                    onDragEnd={(e) => {
+                      e.stopPropagation();
+                      setDragColKey(null);
+                      setOverColKey(null);
+                    }}
+                    className={`group/col px-2.5 py-1.5 font-medium text-muted-foreground transition-colors ${
                       col.align === "right"
                         ? "text-right"
                         : col.align === "center"
                           ? "text-center"
                           : "text-left"
-                    }`}
+                    } ${canReorderCols && !isEditingHeader ? "cursor-grab active:cursor-grabbing" : ""} ${
+                      dragColKey === col.key ? "opacity-40" : ""
+                    } ${isColDropTarget ? "bg-primary/10 ring-1 ring-inset ring-primary/40" : ""}`}
                   >
                     {isEditingHeader ? (
                       <input
@@ -272,14 +333,81 @@ export function TableBlock({
                 <tr
                   key={originalIndex}
                   data-scratchpad-anchor={anchorKey(rowAnchor)}
+                  draggable={canReorderRows && editingCell?.rowIndex !== originalIndex}
+                  onDragStart={(e) => {
+                    if (!canReorderRows || editingCell?.rowIndex === originalIndex) {
+                      return;
+                    }
+                    e.stopPropagation();
+                    setDragRowIdx(originalIndex);
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/plain", String(originalIndex));
+                  }}
+                  onDragOver={(e) => {
+                    if (dragRowIdx === null || dragRowIdx === originalIndex) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setOverRowIdx(originalIndex);
+                  }}
+                  onDragLeave={() => {
+                    if (overRowIdx === originalIndex) setOverRowIdx(null);
+                  }}
+                  onDrop={(e) => {
+                    if (
+                      dragRowIdx === null ||
+                      dragRowIdx === originalIndex ||
+                      !onUpdateColumns
+                    ) {
+                      return;
+                    }
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const rows = [...block.rows];
+                    const [moved] = rows.splice(dragRowIdx, 1);
+                    rows.splice(originalIndex, 0, moved);
+                    onUpdateColumns(block.columns, rows);
+                    setDragRowIdx(null);
+                    setOverRowIdx(null);
+                  }}
+                  onDragEnd={(e) => {
+                    e.stopPropagation();
+                    setDragRowIdx(null);
+                    setOverRowIdx(null);
+                  }}
                   className={`group transition-colors ${
                     isHighlighted
                       ? "bg-primary/10"
                       : hasNotes
                         ? "bg-primary/[0.03] hover:bg-primary/[0.06]"
                         : "hover:bg-muted/30"
+                  } ${dragRowIdx === originalIndex ? "opacity-40" : ""} ${
+                    overRowIdx === originalIndex && dragRowIdx !== originalIndex
+                      ? "ring-1 ring-inset ring-primary/50"
+                      : ""
                   }`}
                 >
+                  {canReorderRows && (
+                    <td className="w-6 px-1 text-center">
+                      <span
+                        title="Drag to reorder row"
+                        className="inline-flex cursor-grab items-center text-muted-foreground/50 hover:text-foreground active:cursor-grabbing"
+                      >
+                        <svg
+                          viewBox="0 0 16 16"
+                          fill="currentColor"
+                          className="size-3"
+                          aria-hidden="true"
+                        >
+                          <circle cx="5.5" cy="4" r="1.2" />
+                          <circle cx="10.5" cy="4" r="1.2" />
+                          <circle cx="5.5" cy="8" r="1.2" />
+                          <circle cx="10.5" cy="8" r="1.2" />
+                          <circle cx="5.5" cy="12" r="1.2" />
+                          <circle cx="10.5" cy="12" r="1.2" />
+                        </svg>
+                      </span>
+                    </td>
+                  )}
                   {block.columns.map((col) => {
                     const val = row[col.key];
                     const isEditing =
@@ -431,7 +559,7 @@ export function TableBlock({
             {indexedRows.length === 0 && (
               <tr>
                 <td
-                  colSpan={block.columns.length + 1}
+                  colSpan={block.columns.length + (canReorderRows ? 2 : 1)}
                   className="px-3 py-4 text-center text-muted-foreground"
                 >
                   No matching rows
