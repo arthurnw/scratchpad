@@ -16,6 +16,8 @@ export interface UserCreatableBlockTemplate {
   description: string;
   icon: string;
   iconFallback?: string;
+  /** Shown inline in the positional insert bar; non-primary blocks go under "More" */
+  primary?: boolean;
   createBlock: () => ScratchpadBlock;
 }
 
@@ -34,6 +36,7 @@ export const USER_CREATABLE_BLOCKS: readonly UserCreatableBlockTemplate[] = [
     description: "Borderless WYSIWYG text on the canvas",
     icon: "AlignLeft",
     iconFallback: "FileText",
+    primary: true,
     createBlock: () => ({
       id: makeBlockId("text"),
       type: "markdown",
@@ -46,6 +49,7 @@ export const USER_CREATABLE_BLOCKS: readonly UserCreatableBlockTemplate[] = [
     label: "Markdown",
     description: "Formatted headings, lists & links",
     icon: "FileText",
+    primary: true,
     createBlock: () => ({
       id: makeBlockId("md"),
       type: "markdown",
@@ -59,6 +63,7 @@ export const USER_CREATABLE_BLOCKS: readonly UserCreatableBlockTemplate[] = [
     description: "To-do items with status",
     icon: "ListTodo",
     iconFallback: "CheckSquare",
+    primary: true,
     createBlock: () => ({
       id: makeBlockId("checklist"),
       type: "checklist",
@@ -72,6 +77,7 @@ export const USER_CREATABLE_BLOCKS: readonly UserCreatableBlockTemplate[] = [
     description: "Editable rows & columns",
     icon: "Table",
     iconFallback: "Grid3x3",
+    primary: true,
     createBlock: () => ({
       id: makeBlockId("table"),
       type: "table",
@@ -82,6 +88,19 @@ export const USER_CREATABLE_BLOCKS: readonly UserCreatableBlockTemplate[] = [
         { key: "col_3", label: "Column 3" },
       ],
       rows: [{ col_1: "", col_2: "", col_3: "" }],
+    }),
+  },
+  {
+    type: "image",
+    label: "Image",
+    description: "Paste, drop, or link an image",
+    icon: "Image",
+    primary: true,
+    createBlock: () => ({
+      id: makeBlockId("image"),
+      type: "image",
+      title: "Image",
+      src: "",
     }),
   },
   {
@@ -124,18 +143,6 @@ export const USER_CREATABLE_BLOCKS: readonly UserCreatableBlockTemplate[] = [
       type: "timeline",
       title: "Timeline",
       events: [],
-    }),
-  },
-  {
-    type: "image",
-    label: "Image",
-    description: "Paste, drop, or link an image",
-    icon: "Image",
-    createBlock: () => ({
-      id: makeBlockId("image"),
-      type: "image",
-      title: "Image",
-      src: "",
     }),
   },
 ];

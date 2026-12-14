@@ -243,11 +243,19 @@ function BlockInsertDivider({
   onInsert: (type: UserCreatableBlockType) => void;
   tall?: boolean;
 }) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const primaryBlocks = USER_CREATABLE_BLOCKS.filter((t) => t.primary);
+  const moreBlocks = USER_CREATABLE_BLOCKS.filter((t) => !t.primary);
+
+  useEffect(() => {
+    if (!isOpen) setMoreOpen(false);
+  }, [isOpen]);
+
   if (isOpen) {
     return (
       <div className="flex items-center justify-center py-1">
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card p-1 text-xs shadow-sm">
-          {USER_CREATABLE_BLOCKS.map((tpl) => (
+        <div className="relative inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-card p-1 text-xs shadow-sm">
+          {primaryBlocks.map((tpl) => (
             <button
               key={tpl.type}
               type="button"
@@ -262,6 +270,55 @@ function BlockInsertDivider({
               <span>{tpl.label}</span>
             </button>
           ))}
+          {moreBlocks.length > 0 && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMoreOpen((v) => !v)}
+                aria-expanded={moreOpen}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                  moreOpen
+                    ? "bg-muted text-foreground"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                <span>More</span>
+                <Icon
+                  name={moreOpen ? "ChevronUp" : "ChevronDown"}
+                  className="size-3"
+                />
+              </button>
+              {moreOpen && (
+                <div className="absolute right-0 top-8 z-40 w-48 rounded-lg border border-border bg-card p-1 text-xs text-card-foreground shadow-lg">
+                  {moreBlocks.map((tpl) => (
+                    <button
+                      key={tpl.type}
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        onInsert(tpl.type);
+                      }}
+                      className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted"
+                    >
+                      <Icon
+                        name={tpl.icon}
+                        fallback={tpl.iconFallback}
+                        className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+                      />
+                      <span className="min-w-0">
+                        <span className="block font-medium text-foreground">
+                          {tpl.label}
+                        </span>
+                        <span className="block text-[10px] text-muted-foreground">
+                          {tpl.description}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <button
             type="button"
             aria-label="Cancel insert"
@@ -3094,7 +3151,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               </div>
             )}
 
-            {!presentMode && transport.upsertBlock && (
+            {editMode && !presentMode && transport.upsertBlock && (
               <BlockInsertDivider
                 tall
                 isOpen={openInsertSlot === "__layout_end__"}
@@ -3174,13 +3231,16 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               className={
                 presentMode
                   ? "relative mx-auto max-w-3xl space-y-5 px-8 py-8"
-                  : "relative mx-auto max-w-4xl space-y-1.5 px-5 py-3"
+                  : editMode
+                    ? "relative mx-auto max-w-4xl space-y-1.5 px-5 py-3"
+                    : "relative mx-auto max-w-4xl space-y-4 px-5 py-4"
               }
             >
             {dropSlot?.kind === "band" && dropSlot.bandBoundary === 0 && (
               <DropIndicatorLine />
             )}
-            {!presentMode &&
+            {editMode &&
+              !presentMode &&
               !draggingBlockId &&
               transport.upsertBlock &&
               visibleBlocks.length > 0 && (
@@ -3288,7 +3348,8 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
 
                   {showBandDropAfter && <DropIndicatorLine />}
 
-                  {!presentMode &&
+                  {editMode &&
+                    !presentMode &&
                     !draggingBlockId &&
                     transport.upsertBlock &&
                     bandIdx < canvasBands.length - 1 && (
@@ -3314,10 +3375,13 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               );
             })}
 
-            {!presentMode && !draggingBlockId && transport.upsertBlock && (
-              <BlockInsertDivider
-                tall
-                isOpen={openInsertSlot === "__end__"}
+            {editMode &&
+              !presentMode &&
+              !draggingBlockId &&
+              transport.upsertBlock && (
+                <BlockInsertDivider
+                  tall
+                  isOpen={openInsertSlot === "__end__"}
                 onToggle={() =>
                   setOpenInsertSlot((cur) =>
                     cur === "__end__" ? null : "__end__",
