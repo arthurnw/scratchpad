@@ -241,6 +241,13 @@ export function TableBlock({
                       setDragColKey(null);
                       setOverCol(null);
                     }}
+                    style={
+                      colDropSide === "before"
+                        ? { boxShadow: "inset 2px 0 0 0 var(--primary)" }
+                        : colDropSide === "after"
+                          ? { boxShadow: "inset -2px 0 0 0 var(--primary)" }
+                          : undefined
+                    }
                     className={`group/col relative px-2.5 py-1.5 font-medium text-muted-foreground transition-colors ${
                       col.align === "right"
                         ? "text-right"
@@ -249,12 +256,6 @@ export function TableBlock({
                           : "text-left"
                     } ${canReorderCols && !isEditingHeader ? "cursor-grab active:cursor-grabbing" : ""} ${
                       dragColKey === col.key ? "opacity-35" : ""
-                    } ${
-                      colDropSide === "before"
-                        ? "shadow-[inset_2px_0_0_0_var(--primary)]"
-                        : colDropSide === "after"
-                          ? "shadow-[inset_-2px_0_0_0_var(--primary)]"
-                          : ""
                     }`}
                   >
                     {isEditingHeader ? (
@@ -367,6 +368,12 @@ export function TableBlock({
                 dragRowIdx !== originalIndex
                   ? overRow.side
                   : null;
+              const rowDropShadow =
+                rowDropSide === "before"
+                  ? "inset 0 2px 0 0 var(--primary)"
+                  : rowDropSide === "after"
+                    ? "inset 0 -2px 0 0 var(--primary)"
+                    : undefined;
               return (
                 <tr
                   key={originalIndex}
@@ -439,16 +446,15 @@ export function TableBlock({
                       : hasNotes
                         ? "bg-primary/[0.03] hover:bg-primary/[0.06]"
                         : "hover:bg-muted/30"
-                  } ${dragRowIdx === originalIndex ? "opacity-35" : ""} ${
-                    rowDropSide === "before"
-                      ? "shadow-[inset_0_2px_0_0_var(--primary)]"
-                      : rowDropSide === "after"
-                        ? "shadow-[inset_0_-2px_0_0_var(--primary)]"
-                        : ""
-                  }`}
+                  } ${dragRowIdx === originalIndex ? "opacity-35" : ""}`}
                 >
                   {canReorderRows && (
-                    <td className="w-6 px-1 text-center">
+                    <td
+                      style={
+                        rowDropShadow ? { boxShadow: rowDropShadow } : undefined
+                      }
+                      className="w-6 px-1 text-center"
+                    >
                       <span
                         title="Drag to reorder row"
                         className="inline-flex cursor-grab items-center text-muted-foreground/50 hover:text-foreground active:cursor-grabbing"
@@ -475,9 +481,23 @@ export function TableBlock({
                       editMode &&
                       editingCell?.rowIndex === originalIndex &&
                       editingCell?.colKey === col.key;
+                    const colDropShadow =
+                      overCol?.key === col.key &&
+                      dragColKey !== null &&
+                      dragColKey !== col.key
+                        ? overCol.side === "before"
+                          ? "inset 2px 0 0 0 var(--primary)"
+                          : "inset -2px 0 0 0 var(--primary)"
+                        : undefined;
+                    const cellShadow = [rowDropShadow, colDropShadow]
+                      .filter(Boolean)
+                      .join(", ");
                     return (
                       <td
                         key={col.key}
+                        style={
+                          cellShadow ? { boxShadow: cellShadow } : undefined
+                        }
                         onClick={() => {
                           if (!editMode || !onEditCell || isEditing) return;
                           setEditingCell({
@@ -579,7 +599,12 @@ export function TableBlock({
                       </td>
                     );
                   })}
-                  <td className="px-1 text-right">
+                  <td
+                    style={
+                      rowDropShadow ? { boxShadow: rowDropShadow } : undefined
+                    }
+                    className="px-1 text-right"
+                  >
                     <div className="inline-flex items-center gap-1">
                       <AnchorNotePin blockId={block.id} anchor={rowAnchor} />
                       {editMode && onEditRows && (
