@@ -210,11 +210,20 @@ describe("ScratchpadStore", () => {
 
     assert.equal(afterTable.pendingEdits.length, 3);
     const chat = formatAnnotationsForChat(afterTable, true);
-    assert.ok(chat.includes("### Manual edits (3)"));
+    assert.ok(!chat.includes("### Edits"));
     assert.ok(chat.includes("Hello world"));
     assert.ok(chat.includes("Hello team"));
     assert.ok(chat.includes("Ship v1"));
     assert.ok(chat.includes("Beta"));
+
+    // When both edits and notes exist, section headers separate them
+    const withNote = store.addAnnotation("thr_4", {
+      blockId: "tbl",
+      body: "Double-check row 1",
+    });
+    const chatWithBoth = formatAnnotationsForChat(withNote, true);
+    assert.ok(chatWithBoth.includes("### Edits (3)"));
+    assert.ok(chatWithBoth.includes("### Notes (1)"));
 
     const cleared = store.clearPendingEdits("thr_4");
     assert.equal(cleared?.pendingEdits.length, 0);
@@ -319,6 +328,12 @@ describe("ScratchpadStore", () => {
     }
 
     const d2 = store.updateAcceptanceStatus("thr_7", "acc", "a1", "passed");
+    const d2b = store.updateAcceptanceStatus("thr_7", "acc", "a1", "failed");
+    const d2Chat = formatAnnotationsForChat(d2b, true);
+    assert.ok(d2Chat.includes(`"Tests pass" (a1) (“pending” → “failed”)`));
+    assert.ok(!d2Chat.includes("passed → failed"));
+    // Restore to passed for the rest of the test
+    store.updateAcceptanceStatus("thr_7", "acc", "a1", "passed");
     const d3 = store.selectVariant("thr_7", "var", "v2");
     assert.equal(d3.pendingEdits.length, 3);
     const summary = summarizeDocumentForAgent(d3);
@@ -359,6 +374,26 @@ describe("ScratchpadStore", () => {
     // Reverting the same task back to its original status drops the no-op pending edit
     const reverted = store.updateTask("thr_8", t1.id, { status: "todo" }, false);
     assert.equal(reverted.pendingEdits.length, 0);
+
+    // Multi-step status cycling coalesces to a single net transition without duplicates
+    store.updateTask("thr_8", t1.id, { status: "in_progress" }, false);
+    store.updateTask("thr_8", t1.id, { status: "done" }, false);
+    const cycled = store.updateTask("thr_8", t1.id, { status: "blocked" }, false);
+    assert.equal(cycled.pendingEdits.length, 1);
+    const cycledChat = formatAnnotationsForChat(cycled, true);
+    assert.ok(
+      cycledChat.includes(`- [tasks] "Design schema" (${t1.id}): status (“todo” → “blocked”)`),
+      `Unexpected cycled chat: ${cycledChat}`,
+    );
+    assert.ok(!cycledChat.includes("done → blocked"));
+
+    // Renaming a task doesn't clobber its coalesced status edit
+    const renamed = store.updateTask("thr_8", t1.id, { title: "Finalize schema" }, false);
+    assert.equal(renamed.pendingEdits.length, 2);
+    const renamedChat = formatAnnotationsForChat(renamed, true);
+    assert.ok(renamedChat.includes(`Renamed (${t1.id}) (“Design schema” → “Finalize schema”)`));
+    assert.ok(renamedChat.includes(`status (“todo” → “blocked”)`));
+
     // Mark done again for the rest of the test
     store.updateTask("thr_8", t1.id, { status: "done" }, false);
 
@@ -889,6 +924,19 @@ describe("ScratchpadStore", () => {
     assert.equal(inlineBlock2.items[0]?.status, "blocked");
     assert.equal(afterUser.userMutatedSinceAgentRead, true);
     assert.equal(afterUser.pendingEdits.length, 1);
+
+    // Subsequent user toggle coalesces to a single net transition without duplicates
+    const afterUser2 = store.toggleChecklistItem(
+      "thr_chk",
+      "inline",
+      "i1",
+      "done",
+      false,
+    );
+    assert.equal(afterUser2.pendingEdits.length, 1);
+    const chkChat = formatAnnotationsForChat(afterUser2, true);
+    assert.ok(chkChat.includes(`- [checklist (inline)] "Inline item" (i1): status (“in_progress” → “done”)`));
+    assert.ok(!chkChat.includes("blocked → done"));
 
     // Calling toggleChecklistItem on a task-backed checklist delegates to tasks
     const afterTaskToggle = store.toggleChecklistItem(

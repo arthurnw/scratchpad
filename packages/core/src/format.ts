@@ -231,8 +231,10 @@ export function formatAnnotationsForChat(
   lines.push(`Updates from Scratchpad "${doc.title}":`);
 
   if (edits.length > 0) {
-    lines.push("");
-    lines.push(`### Manual edits (${edits.length})`);
+    if (notes.length > 0) {
+      lines.push("");
+      lines.push(`### Edits (${edits.length})`);
+    }
     for (const edit of edits) {
       const diff =
         edit.before !== undefined && edit.after !== undefined

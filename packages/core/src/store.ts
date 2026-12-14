@@ -1274,7 +1274,7 @@ export class ScratchpadStore {
           existing,
           {
             target: `checklist (${blockId})`,
-            summary: `Changed "${foundTitle}" status: ${prevStatus} → ${status}`,
+            summary: `"${foundTitle}" (${itemId}): status`,
             before: prevStatus,
             after: status,
           },
@@ -1845,7 +1845,9 @@ export class ScratchpadStore {
       existing,
       {
         target: `acceptance (${blockId})`,
-        summary: `Set "${criterion.slice(0, 80)}": ${prevStatus} → ${status}`,
+        summary: `"${criterion.slice(0, 80)}" (${itemId})`,
+        before: prevStatus,
+        after: status,
       },
       `acceptance (${blockId})::${itemId}`,
     );
@@ -2032,24 +2034,24 @@ export class ScratchpadStore {
     let summary = "";
     let before: string | undefined;
     let after: string | undefined;
+    let coalesceKey = `tasks::${taskId}`;
 
     const tasks = (existing.tasks ?? []).map((task) => {
       if (task.id !== taskId) return task;
       found = true;
       const next: ScratchpadTask = { ...task };
       const parts: string[] = [];
+      let titleChange: { before: string; after: string } | undefined;
+      let statusChange: { before: ChecklistStatus; after: ChecklistStatus } | undefined;
 
       if (patch.title !== undefined && patch.title.trim() !== task.title) {
-        before = task.title;
-        after = patch.title.trim();
-        next.title = after;
-        parts.push(`renamed "${before}" → "${after}"`);
+        const nextTitle = patch.title.trim();
+        titleChange = { before: task.title, after: nextTitle };
+        next.title = nextTitle;
+        parts.push(`renamed "${task.title}" → "${nextTitle}"`);
       }
       if (patch.status !== undefined && patch.status !== task.status) {
-        if (before === undefined) {
-          before = task.status;
-          after = patch.status;
-        }
+        statusChange = { before: task.status, after: patch.status };
         parts.push(`status ${task.status} → ${patch.status}`);
         next.status = patch.status;
       }
@@ -2085,10 +2087,22 @@ export class ScratchpadStore {
         else next.priority = patch.priority;
       }
 
-      summary =
-        parts.length > 0
-          ? `Task "${next.title}" (${taskId}): ${parts.join(", ")}`
-          : `Updated task "${next.title}" (${taskId})`;
+      if (parts.length === 1 && statusChange) {
+        before = statusChange.before;
+        after = statusChange.after;
+        coalesceKey = `tasks::${taskId}::status`;
+        summary = `"${next.title}" (${taskId}): status`;
+      } else if (parts.length === 1 && titleChange) {
+        before = titleChange.before;
+        after = titleChange.after;
+        coalesceKey = `tasks::${taskId}::title`;
+        summary = `Renamed (${taskId})`;
+      } else {
+        summary =
+          parts.length > 0
+            ? `"${next.title}" (${taskId}): ${parts.join(", ")}`
+            : `Updated "${next.title}" (${taskId})`;
+      }
       return next;
     });
 
@@ -2101,7 +2115,7 @@ export class ScratchpadStore {
       : this.pushEdit(
           existing,
           { target: "tasks", summary, before, after },
-          `tasks::${taskId}`,
+          coalesceKey,
         );
 
     const revision = existing.revision + 1;
