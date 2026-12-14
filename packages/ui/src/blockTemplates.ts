@@ -1,6 +1,6 @@
 import type { ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
 
-export type UserCreatableBlockType = "markdown" | "checklist" | "table";
+export type UserCreatableBlockType = "markdown" | "text" | "checklist" | "table";
 
 export interface UserCreatableBlockTemplate {
   type: UserCreatableBlockType;
@@ -23,13 +23,35 @@ export const USER_CREATABLE_BLOCKS: readonly UserCreatableBlockTemplate[] = [
   {
     type: "markdown",
     label: "Markdown",
-    description: "Notes, headings & formatted text",
+    description: "Formatted headings, lists & links",
     icon: "FileText",
     createBlock: () => ({
       id: makeBlockId("md"),
       type: "markdown",
       title: "Notes",
       content: "",
+    }),
+  },
+  {
+    type: "text",
+    label: "Text",
+    description: "Always-editable plain text area",
+    icon: "AlignLeft",
+    iconFallback: "FileText",
+    createBlock: () => ({
+      id: makeBlockId("text"),
+      type: "inputs",
+      title: "Text",
+      fields: [
+        {
+          id: "body",
+          type: "text",
+          label: "Plain text",
+          placeholder: "Type plain text…",
+          multiline: true,
+        },
+      ],
+      values: { body: "" },
     }),
   },
   {

@@ -217,30 +217,29 @@ function BlockInsertDivider({
   onToggle,
   onClose,
   onInsert,
+  tall = false,
 }: {
   isOpen: boolean;
   onToggle: () => void;
   onClose: () => void;
   onInsert: (type: UserCreatableBlockType) => void;
+  tall?: boolean;
 }) {
   if (isOpen) {
     return (
-      <div className="flex items-center justify-center gap-1.5 py-1">
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-xs shadow-sm">
-          <span className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-            Insert
-          </span>
+      <div className="flex items-center justify-center py-1">
+        <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card p-1 text-xs shadow-sm">
           {USER_CREATABLE_BLOCKS.map((tpl) => (
             <button
               key={tpl.type}
               type="button"
               onClick={() => onInsert(tpl.type)}
-              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
+              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
             >
               <Icon
                 name={tpl.icon}
                 fallback={tpl.iconFallback}
-                className="size-3 text-muted-foreground"
+                className="size-3.5 text-muted-foreground"
               />
               <span>{tpl.label}</span>
             </button>
@@ -249,7 +248,7 @@ function BlockInsertDivider({
             type="button"
             aria-label="Cancel insert"
             onClick={onClose}
-            className="ml-0.5 inline-flex size-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <Icon name="X" className="size-3" />
           </button>
@@ -259,7 +258,11 @@ function BlockInsertDivider({
   }
 
   return (
-    <div className="group/insert relative flex h-3 items-center justify-center">
+    <div
+      className={`group/insert relative flex items-center justify-center ${
+        tall ? "h-5" : "h-3"
+      }`}
+    >
       <div
         aria-hidden="true"
         className="h-px w-full bg-transparent transition-colors group-hover/insert:bg-primary/35"
@@ -268,10 +271,10 @@ function BlockInsertDivider({
         type="button"
         onClick={onToggle}
         aria-label="Insert block here"
-        className="absolute inline-flex h-5 items-center gap-1 rounded-full border border-border/80 bg-card px-2 text-[10px] font-medium text-muted-foreground opacity-0 shadow-2xs transition-all hover:border-primary/50 hover:text-foreground group-hover/insert:opacity-100 focus:opacity-100"
+        title="Insert block here"
+        className="absolute inline-flex size-5 items-center justify-center rounded-full border border-border/80 bg-card text-muted-foreground opacity-0 shadow-2xs transition-all hover:border-primary/50 hover:text-foreground group-hover/insert:opacity-100 focus:opacity-100"
       >
-        <Icon name="Plus" className="size-2.5" />
-        <span>Insert</span>
+        <Icon name="Plus" className="size-3" />
       </button>
     </div>
   );
@@ -3061,26 +3064,21 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             )}
 
             {!presentMode && transport.upsertBlock && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs text-muted-foreground">
-                <span className="text-[11px]">Add block:</span>
-                {USER_CREATABLE_BLOCKS.map((tpl) => (
-                  <Button
-                    key={tpl.type}
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
-                    onClick={() =>
-                      void handleInsertBlock(tpl.type, {
-                        pageId: activePage?.id,
-                      })
-                    }
-                  >
-                    <Icon name="Plus" className="size-3" />
-                    <span>{tpl.label}</span>
-                  </Button>
-                ))}
-              </div>
+              <BlockInsertDivider
+                tall
+                isOpen={openInsertSlot === "__layout_end__"}
+                onToggle={() =>
+                  setOpenInsertSlot((cur) =>
+                    cur === "__layout_end__" ? null : "__layout_end__",
+                  )
+                }
+                onClose={() => setOpenInsertSlot(null)}
+                onInsert={(type) =>
+                  void handleInsertBlock(type, {
+                    pageId: activePage?.id,
+                  })
+                }
+              />
             )}
 
             {annotationMode === "inline" && hasVisibleOrphans && (
@@ -3285,27 +3283,22 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               );
             })}
 
-            {!presentMode && transport.upsertBlock && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs text-muted-foreground">
-                <span className="text-[11px]">Add block:</span>
-                {USER_CREATABLE_BLOCKS.map((tpl) => (
-                  <Button
-                    key={tpl.type}
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
-                    onClick={() =>
-                      void handleInsertBlock(tpl.type, {
-                        pageId: activePage?.id,
-                      })
-                    }
-                  >
-                    <Icon name="Plus" className="size-3" />
-                    <span>{tpl.label}</span>
-                  </Button>
-                ))}
-              </div>
+            {!presentMode && !draggingBlockId && transport.upsertBlock && (
+              <BlockInsertDivider
+                tall
+                isOpen={openInsertSlot === "__end__"}
+                onToggle={() =>
+                  setOpenInsertSlot((cur) =>
+                    cur === "__end__" ? null : "__end__",
+                  )
+                }
+                onClose={() => setOpenInsertSlot(null)}
+                onInsert={(type) =>
+                  void handleInsertBlock(type, {
+                    pageId: activePage?.id,
+                  })
+                }
+              />
             )}
 
             {annotationMode === "inline" && hasVisibleOrphans && (
