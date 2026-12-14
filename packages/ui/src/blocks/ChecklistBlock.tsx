@@ -245,7 +245,7 @@ export function ChecklistBlock({
                   <div
                     role="menu"
                     aria-label={`Set status for ${item.title}`}
-                    className="absolute left-0 top-full z-30 mt-1 min-w-36 rounded-md border border-border bg-popover p-1 shadow-md"
+                    className="absolute left-0 top-full z-30 mt-1 min-w-36 rounded-lg border border-border bg-card p-1 text-card-foreground shadow-lg"
                   >
                     {CHECKLIST_STATUS_ORDER.map((statusOption) => {
                       const optionMeta = STATUS_META[statusOption];
