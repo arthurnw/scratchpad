@@ -199,7 +199,7 @@ export const DiagramBlockSchema = z.object({
 export const ImageBlockSchema = z.object({
   ...BaseBlockFields,
   type: z.literal("image"),
-  src: z.string().min(1).max(1000),
+  src: z.string().max(1000).default(""),
   alt: z.string().max(300).optional(),
   caption: z.string().max(500).optional(),
 });
@@ -358,7 +358,7 @@ export const AcceptanceItemSchema = z.object({
 export const AcceptanceBlockSchema = z.object({
   ...BaseBlockFields,
   type: z.literal("acceptance"),
-  items: z.array(AcceptanceItemSchema).min(1).max(100),
+  items: z.array(AcceptanceItemSchema).max(100).default([]),
 });
 
 export const CodeTourFileSchema = z.object({

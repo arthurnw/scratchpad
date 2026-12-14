@@ -1,6 +1,13 @@
-import { useState, type MouseEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type MouseEvent,
+} from "react";
 import { useScratchpadAdapter } from "../adapter.tsx";
-import { Button, Icon } from "../primitives.tsx";
+import { Button, Icon, Input } from "../primitives.tsx";
 import type {
   AnnotationAnchor,
   ScratchpadAnnotation,
@@ -13,26 +20,212 @@ type ImageBlockData = Extract<ScratchpadBlock, { type: "image" }>;
 interface ImageBlockProps {
   threadId: string;
   block: ImageBlockData;
+  editMode?: boolean;
   annotations: ScratchpadAnnotation[];
+  onUpdateBlock?: (next: ImageBlockData) => void;
   onAnnotate: (anchor: AnnotationAnchor) => void;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(reader.error ?? new Error("Failed to read file"));
+    reader.readAsDataURL(file);
+  });
 }
 
 export function ImageBlock({
   threadId,
   block,
+  editMode = false,
   annotations,
+  onUpdateBlock,
   onAnnotate,
 }: ImageBlockProps) {
-  const { transport } = useScratchpadAdapter();
+  const { transport, onToastError } = useScratchpadAdapter();
   const annotationUi = useAnnotationUi();
   const [pinMode, setPinMode] = useState(false);
   const [lightbox, setLightbox] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [replacing, setReplacing] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [urlDraft, setUrlDraft] = useState(block.src);
+  const [captionDraft, setCaptionDraft] = useState(block.caption ?? "");
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const url = transport.resolveImageUrl(threadId, block.src);
+  useEffect(() => {
+    setLoadError(false);
+    setUrlDraft(block.src);
+  }, [block.src]);
+
+  useEffect(() => {
+    setCaptionDraft(block.caption ?? "");
+  }, [block.caption]);
+
+  const hasSrc = block.src.trim().length > 0;
+  const url = hasSrc
+    ? block.src.startsWith("note-images/")
+      ? transport.resolveNoteImageUrl(block.src)
+      : transport.resolveImageUrl(threadId, block.src)
+    : "";
   const pointNotes = annotations.filter(
     (a) => !a.resolved && a.anchor?.kind === "point",
   );
+
+  async function handleImageFile(file: File) {
+    if (!onUpdateBlock) return;
+    if (!file.type.startsWith("image/")) {
+      onToastError("Please choose an image file");
+      return;
+    }
+    setUploading(true);
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      const { path } = await transport.uploadNoteImage(threadId, dataUrl);
+      onUpdateBlock({ ...block, src: path });
+      setReplacing(false);
+      setLoadError(false);
+    } catch (error) {
+      onToastError("Could not upload image", error);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function handlePaste(e: ClipboardEvent<HTMLDivElement>) {
+    if (!onUpdateBlock) return;
+    const item = Array.from(e.clipboardData?.items ?? []).find((it) =>
+      it.type.startsWith("image/"),
+    );
+    const file = item?.getAsFile();
+    if (file) {
+      e.preventDefault();
+      void handleImageFile(file);
+    }
+  }
+
+  function handleDrop(e: DragEvent<HTMLDivElement>) {
+    if (!onUpdateBlock) return;
+    const file = Array.from(e.dataTransfer?.files ?? []).find((f) =>
+      f.type.startsWith("image/"),
+    );
+    if (!file) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOver(false);
+    void handleImageFile(file);
+  }
+
+  function commitCaption() {
+    if (!onUpdateBlock) return;
+    const trimmed = captionDraft.trim();
+    if (trimmed === (block.caption ?? "")) return;
+    const next = { ...block };
+    if (trimmed) next.caption = trimmed;
+    else delete next.caption;
+    onUpdateBlock(next);
+  }
+
+  if ((!hasSrc || replacing) && onUpdateBlock) {
+    return (
+      <div className="space-y-2.5" onPaste={handlePaste}>
+        <div
+          onDragOver={(e) => {
+            if (Array.from(e.dataTransfer?.types ?? []).includes("Files")) {
+              e.preventDefault();
+              e.stopPropagation();
+              setDragOver(true);
+            }
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={handleDrop}
+          onClick={() => fileInputRef.current?.click()}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              fileInputRef.current?.click();
+            }
+          }}
+          className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed px-4 py-7 text-center transition-colors ${
+            dragOver
+              ? "border-primary bg-primary/5 text-foreground"
+              : "border-border bg-muted/20 text-muted-foreground hover:border-primary/50 hover:text-foreground"
+          }`}
+        >
+          <Icon name="Image" className="size-5 opacity-70" />
+          <div className="text-xs font-medium text-foreground">
+            {uploading
+              ? "Uploading image…"
+              : "Drop an image, paste (⌘V), or click to choose"}
+          </div>
+          <div className="text-[11px] text-muted-foreground">
+            PNG, JPG, GIF, WebP
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handleImageFile(file);
+              e.target.value = "";
+            }}
+          />
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const trimmed = urlDraft.trim();
+            if (!trimmed) return;
+            onUpdateBlock({ ...block, src: trimmed });
+            setReplacing(false);
+            setLoadError(false);
+          }}
+          className="flex items-center gap-1.5"
+        >
+          <Input
+            value={urlDraft}
+            onChange={(e) => setUrlDraft(e.target.value)}
+            placeholder="Or paste an image URL or repo file path…"
+            className="h-7 font-mono text-xs"
+          />
+          <Button
+            type="submit"
+            size="sm"
+            variant="secondary"
+            className="h-7 shrink-0 px-2.5 text-xs"
+            disabled={!urlDraft.trim()}
+          >
+            Set
+          </Button>
+          {replacing && hasSrc && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 shrink-0 px-2 text-xs"
+              onClick={() => setReplacing(false)}
+            >
+              Cancel
+            </Button>
+          )}
+        </form>
+      </div>
+    );
+  }
+
+  if (!hasSrc) {
+    return (
+      <div className="rounded-md border border-dashed border-border px-3 py-6 text-center text-xs italic text-muted-foreground">
+        No image set.
+      </div>
+    );
+  }
 
   function handleImageClick(e: MouseEvent<HTMLDivElement>) {
     if (!pinMode) {
@@ -64,6 +257,17 @@ export function ImageBlock({
           {block.src}
         </span>
         <div className="flex shrink-0 items-center gap-1">
+          {editMode && onUpdateBlock && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+              onClick={() => setReplacing(true)}
+            >
+              Replace
+            </Button>
+          )}
           <Button
             type="button"
             variant={pinMode ? "secondary" : "ghost"}
@@ -143,8 +347,21 @@ export function ImageBlock({
         </div>
       )}
 
-      {block.caption && (
-        <p className="text-xs text-muted-foreground">{block.caption}</p>
+      {editMode && onUpdateBlock ? (
+        <Input
+          value={captionDraft}
+          onChange={(e) => setCaptionDraft(e.target.value)}
+          onBlur={commitCaption}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
+          placeholder="Add caption (optional)…"
+          className="h-7 text-xs"
+        />
+      ) : (
+        block.caption && (
+          <p className="text-xs text-muted-foreground">{block.caption}</p>
+        )
       )}
 
       {lightbox && !loadError && (

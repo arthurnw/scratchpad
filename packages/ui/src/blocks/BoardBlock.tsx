@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { Button } from "../primitives.tsx";
-import { Icon } from "../primitives.tsx";
+import { Button, Icon, Input } from "../primitives.tsx";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
 import {
   AnchorNotePin,
@@ -21,22 +20,124 @@ const TAG_TONE: Record<string, string> = {
 
 interface BoardBlockProps {
   block: BoardBlockData;
+  editMode?: boolean;
   onMoveCard: (
     cardId: string,
     targetColumnId: string,
     targetIndex?: number,
   ) => void;
+  onUpdateBlock?: (next: BoardBlockData) => void;
   onAnnotate: (anchor: AnnotationAnchor) => void;
+}
+
+function makeShortId(prefix: string): string {
+  const rand =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().slice(0, 6)
+      : Math.random().toString(36).slice(2, 8);
+  return `${prefix}_${rand}`;
 }
 
 export function BoardBlock({
   block,
+  editMode = false,
   onMoveCard,
+  onUpdateBlock,
   onAnnotate,
 }: BoardBlockProps) {
   const annotationUi = useAnnotationUi();
   const [dragCardId, setDragCardId] = useState<string | null>(null);
   const [overColId, setOverColId] = useState<string | null>(null);
+  const [addingColId, setAddingColId] = useState<string | null>(null);
+  const [newCardTitle, setNewCardTitle] = useState("");
+  const [editingCol, setEditingCol] = useState<{ id: string; title: string } | null>(
+    null,
+  );
+  const [editingCard, setEditingCard] = useState<{
+    colId: string;
+    cardId: string;
+    title: string;
+    detail: string;
+    tag: string;
+  } | null>(null);
+
+  const canEditInline = Boolean(editMode && onUpdateBlock && !block.source);
+
+  function addCard(colId: string) {
+    if (!onUpdateBlock) return;
+    const trimmed = newCardTitle.trim();
+    if (!trimmed) return;
+    const nextCols = block.columns.map((c) =>
+      c.id === colId
+        ? {
+            ...c,
+            cards: [...c.cards, { id: makeShortId("card"), title: trimmed }],
+          }
+        : c,
+    );
+    onUpdateBlock({ ...block, columns: nextCols });
+    setNewCardTitle("");
+    setAddingColId(null);
+  }
+
+  function saveCardEdit() {
+    if (!onUpdateBlock || !editingCard) return;
+    const trimmed = editingCard.title.trim();
+    if (!trimmed) {
+      setEditingCard(null);
+      return;
+    }
+    const nextCols = block.columns.map((c) =>
+      c.id === editingCard.colId
+        ? {
+            ...c,
+            cards: c.cards.map((card) => {
+              if (card.id !== editingCard.cardId) return card;
+              const next = { ...card, title: trimmed };
+              const detail = editingCard.detail.trim();
+              const tag = editingCard.tag.trim();
+              if (detail) next.detail = detail;
+              else delete next.detail;
+              if (tag) next.tag = tag;
+              else delete next.tag;
+              return next;
+            }),
+          }
+        : c,
+    );
+    onUpdateBlock({ ...block, columns: nextCols });
+    setEditingCard(null);
+  }
+
+  function removeCard(colId: string, cardId: string) {
+    if (!onUpdateBlock) return;
+    const nextCols = block.columns.map((c) =>
+      c.id === colId
+        ? { ...c, cards: c.cards.filter((card) => card.id !== cardId) }
+        : c,
+    );
+    onUpdateBlock({ ...block, columns: nextCols });
+  }
+
+  function addColumn() {
+    if (!onUpdateBlock || block.columns.length >= 8) return;
+    const n = block.columns.length + 1;
+    onUpdateBlock({
+      ...block,
+      columns: [
+        ...block.columns,
+        { id: makeShortId("col"), title: `Column ${n}`, cards: [] },
+      ],
+    });
+  }
+
+  function removeColumn(colId: string) {
+    if (!onUpdateBlock || block.columns.length <= 1) return;
+    onUpdateBlock({
+      ...block,
+      columns: block.columns.filter((c) => c.id !== colId),
+    });
+  }
 
   return (
     <div
@@ -74,13 +175,62 @@ export function BoardBlock({
                 : "border-border/70 bg-muted/30"
             }`}
           >
-            <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
-              <span className="truncate text-xs font-semibold text-foreground">
-                {col.title}
-              </span>
-              <span className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
-                {col.cards.length}
-              </span>
+            <div className="group/bcol mb-2 flex items-center justify-between gap-2 px-0.5">
+              {canEditInline && editingCol?.id === col.id ? (
+                <input
+                  autoFocus
+                  value={editingCol.title}
+                  onChange={(e) =>
+                    setEditingCol({ ...editingCol, title: e.target.value })
+                  }
+                  onBlur={() => {
+                    const trimmed = editingCol.title.trim();
+                    if (trimmed && trimmed !== col.title && onUpdateBlock) {
+                      onUpdateBlock({
+                        ...block,
+                        columns: block.columns.map((c) =>
+                          c.id === col.id ? { ...c, title: trimmed } : c,
+                        ),
+                      });
+                    }
+                    setEditingCol(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                    else if (e.key === "Escape") setEditingCol(null);
+                  }}
+                  className="h-5 min-w-0 flex-1 rounded border border-primary/50 bg-background px-1 text-xs font-semibold text-foreground focus:outline-none"
+                />
+              ) : canEditInline ? (
+                <button
+                  type="button"
+                  title="Click to rename column"
+                  onClick={() => setEditingCol({ id: col.id, title: col.title })}
+                  className="truncate rounded px-1 -mx-1 text-left text-xs font-semibold text-foreground hover:bg-muted"
+                >
+                  {col.title}
+                </button>
+              ) : (
+                <span className="truncate text-xs font-semibold text-foreground">
+                  {col.title}
+                </span>
+              )}
+              <div className="flex shrink-0 items-center gap-1">
+                <span className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
+                  {col.cards.length}
+                </span>
+                {canEditInline && block.columns.length > 1 && (
+                  <button
+                    type="button"
+                    aria-label={`Remove column ${col.title}`}
+                    title={`Remove column ${col.title}`}
+                    onClick={() => removeColumn(col.id)}
+                    className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/bcol:opacity-100"
+                  >
+                    <Icon name="X" className="size-3" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-1 flex-col gap-2">
@@ -131,22 +281,112 @@ export function BoardBlock({
                   }`}
                 >
                   <div className="flex items-start justify-between gap-1.5">
-                    <div className="text-xs font-medium leading-snug text-foreground">
-                      {card.title}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <AnchorNotePin blockId={block.id} anchor={cardAnchor} />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-5 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/card:opacity-100"
-                        aria-label={`Note on ${card.title}`}
-                        onClick={() => onAnnotate(cardAnchor)}
-                      >
-                        <Icon name="MessageSquarePlus" className="size-3" />
-                      </Button>
-                    </div>
+                    {canEditInline && editingCard?.cardId === card.id ? (
+                      <div className="w-full space-y-1.5">
+                        <Input
+                          autoFocus
+                          value={editingCard.title}
+                          onChange={(e) =>
+                            setEditingCard({
+                              ...editingCard,
+                              title: e.target.value,
+                            })
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              saveCardEdit();
+                            } else if (e.key === "Escape") {
+                              setEditingCard(null);
+                            }
+                          }}
+                          placeholder="Card title"
+                          className="h-6 text-xs"
+                        />
+                        <Input
+                          value={editingCard.detail}
+                          onChange={(e) =>
+                            setEditingCard({
+                              ...editingCard,
+                              detail: e.target.value,
+                            })
+                          }
+                          placeholder="Detail (optional)"
+                          className="h-6 text-[11px]"
+                        />
+                        <div className="flex items-center gap-1">
+                          <Input
+                            value={editingCard.tag}
+                            onChange={(e) =>
+                              setEditingCard({
+                                ...editingCard,
+                                tag: e.target.value,
+                              })
+                            }
+                            placeholder="Tag (optional)"
+                            className="h-6 text-[11px]"
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-6 px-2 text-[11px]"
+                            onClick={saveCardEdit}
+                          >
+                            Save
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {canEditInline ? (
+                          <button
+                            type="button"
+                            title="Click to edit card"
+                            onClick={() =>
+                              setEditingCard({
+                                colId: col.id,
+                                cardId: card.id,
+                                title: card.title,
+                                detail: card.detail ?? "",
+                                tag: card.tag ?? "",
+                              })
+                            }
+                            className="text-left text-xs font-medium leading-snug text-foreground hover:underline"
+                          >
+                            {card.title}
+                          </button>
+                        ) : (
+                          <div className="text-xs font-medium leading-snug text-foreground">
+                            {card.title}
+                          </div>
+                        )}
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <AnchorNotePin blockId={block.id} anchor={cardAnchor} />
+                          {canEditInline && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-5 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/card:opacity-100"
+                              aria-label={`Remove ${card.title}`}
+                              onClick={() => removeCard(col.id, card.id)}
+                            >
+                              <Icon name="Trash2" className="size-3" />
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-5 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/card:opacity-100"
+                            aria-label={`Note on ${card.title}`}
+                            onClick={() => onAnnotate(cardAnchor)}
+                          >
+                            <Icon name="MessageSquarePlus" className="size-3" />
+                          </Button>
+                        </div>
+                      </>
+                    )}
                   </div>
                   {card.detail && (
                     <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
@@ -198,15 +438,86 @@ export function BoardBlock({
                 );
               })}
 
-              {col.cards.length === 0 && (
+              {col.cards.length === 0 && !canEditInline && (
                 <div className="flex flex-1 items-center justify-center rounded-md border border-dashed border-border/60 py-6 text-[11px] text-muted-foreground">
                   Drop card here
                 </div>
               )}
+
+              {canEditInline &&
+                (addingColId === col.id ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      addCard(col.id);
+                    }}
+                    className="space-y-1.5 rounded-md border border-border bg-card p-2"
+                  >
+                    <Input
+                      autoFocus
+                      value={newCardTitle}
+                      onChange={(e) => setNewCardTitle(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          setAddingColId(null);
+                          setNewCardTitle("");
+                        }
+                      }}
+                      placeholder="Card title…"
+                      className="h-7 text-xs"
+                    />
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 px-2 text-[11px]"
+                        onClick={() => {
+                          setAddingColId(null);
+                          setNewCardTitle("");
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="submit"
+                        size="sm"
+                        className="h-6 px-2 text-[11px]"
+                        disabled={!newCardTitle.trim()}
+                      >
+                        Add
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 w-full justify-start gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                    onClick={() => {
+                      setAddingColId(col.id);
+                      setNewCardTitle("");
+                    }}
+                  >
+                    <Icon name="Plus" className="size-3" />
+                    <span>Add card</span>
+                  </Button>
+                ))}
             </div>
           </div>
         );
       })}
+      {canEditInline && block.columns.length < 8 && (
+        <button
+          type="button"
+          onClick={addColumn}
+          className="flex min-w-36 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border/70 px-3 py-6 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-muted/30 hover:text-foreground"
+        >
+          <Icon name="Plus" className="size-3.5" />
+          <span>Add column</span>
+        </button>
+      )}
     </div>
   );
 }

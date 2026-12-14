@@ -1848,6 +1848,9 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               ? (columns, rows) =>
                   void handleUpdateBlock({ ...block, columns, rows })
               : undefined,
+          onUpdateBlock: transport.upsertBlock
+            ? (nextBlock) => void handleUpdateBlock(nextBlock)
+            : undefined,
           onUpdateDecision: (patch) => void handleUpdateDecision(block.id, patch),
           onUpdateChoice: (questionId, patch) =>
             void handleUpdateChoice(block.id, questionId, patch),
@@ -3695,6 +3698,7 @@ function renderBlockBody(
       columns: Extract<ScratchpadBlock, { type: "table" }>["columns"],
       rows: Extract<ScratchpadBlock, { type: "table" }>["rows"],
     ) => void;
+    onUpdateBlock?: (next: ScratchpadBlock) => void;
     onUpdateDecision: (patch: {
       weights?: Record<string, number>;
       selectedOptionId?: string | null;
@@ -3801,7 +3805,9 @@ function renderBlockBody(
         <ImageBlock
           threadId={handlers.threadId}
           block={block}
+          editMode={handlers.editMode}
           annotations={handlers.annotations}
+          onUpdateBlock={handlers.onUpdateBlock}
           onAnnotate={handlers.onAnnotate}
         />
       );
@@ -3817,7 +3823,9 @@ function renderBlockBody(
       return (
         <BoardBlock
           block={block}
+          editMode={handlers.editMode}
           onMoveCard={handlers.onMoveBoardCard}
+          onUpdateBlock={handlers.onUpdateBlock}
           onAnnotate={handlers.onAnnotate}
         />
       );
@@ -3830,12 +3838,23 @@ function renderBlockBody(
         />
       );
     case "timeline":
-      return <TimelineBlock block={block} onAnnotate={handlers.onAnnotate} />;
+      return (
+        <TimelineBlock
+          block={block}
+          editMode={handlers.editMode}
+          autoFocus={handlers.autoFocus}
+          onUpdateBlock={handlers.onUpdateBlock}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
     case "acceptance":
       return (
         <AcceptanceBlock
           block={block}
+          editMode={handlers.editMode}
+          autoFocus={handlers.autoFocus}
           onUpdateStatus={handlers.onUpdateAcceptance}
+          onUpdateBlock={handlers.onUpdateBlock}
           onAnnotate={handlers.onAnnotate}
         />
       );

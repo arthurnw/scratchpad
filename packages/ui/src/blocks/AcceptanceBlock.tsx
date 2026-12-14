@@ -1,5 +1,5 @@
-import { Button } from "../primitives.tsx";
-import { Icon } from "../primitives.tsx";
+import { useState } from "react";
+import { Button, Icon, Input } from "../primitives.tsx";
 import type {
   AcceptanceStatus,
   AnnotationAnchor,
@@ -47,15 +47,79 @@ const STATUS_STYLE: Record<
 
 export function AcceptanceBlock({
   block,
+  editMode = false,
+  autoFocus = false,
   onUpdateStatus,
+  onUpdateBlock,
   onAnnotate,
 }: {
   block: AcceptanceBlockData;
+  editMode?: boolean;
+  autoFocus?: boolean;
   onUpdateStatus: (itemId: string, status: AcceptanceStatus) => void;
+  onUpdateBlock?: (next: AcceptanceBlockData) => void;
   onAnnotate: (anchor: AnnotationAnchor) => void;
 }) {
   const annotationUi = useAnnotationUi();
+  const [newCriterion, setNewCriterion] = useState("");
+  const [editing, setEditing] = useState<{
+    id: string;
+    criterion: string;
+    evidence: string;
+    file: string;
+  } | null>(null);
   const passedCount = block.items.filter((i) => i.status === "passed").length;
+  const canEdit = Boolean(editMode && onUpdateBlock);
+
+  function addItem() {
+    if (!onUpdateBlock) return;
+    const trimmed = newCriterion.trim();
+    if (!trimmed) return;
+    const rand =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID().slice(0, 6)
+        : Math.random().toString(36).slice(2, 8);
+    onUpdateBlock({
+      ...block,
+      items: [
+        ...block.items,
+        { id: `acc_${rand}`, criterion: trimmed, status: "pending" },
+      ],
+    });
+    setNewCriterion("");
+  }
+
+  function saveEdit() {
+    if (!onUpdateBlock || !editing) return;
+    const trimmed = editing.criterion.trim();
+    if (!trimmed) {
+      setEditing(null);
+      return;
+    }
+    onUpdateBlock({
+      ...block,
+      items: block.items.map((item) => {
+        if (item.id !== editing.id) return item;
+        const next = { ...item, criterion: trimmed };
+        const ev = editing.evidence.trim();
+        const file = editing.file.trim();
+        if (ev) next.evidence = ev;
+        else delete next.evidence;
+        if (file) next.file = file;
+        else delete next.file;
+        return next;
+      }),
+    });
+    setEditing(null);
+  }
+
+  function removeItem(itemId: string) {
+    if (!onUpdateBlock) return;
+    onUpdateBlock({
+      ...block,
+      items: block.items.filter((i) => i.id !== itemId),
+    });
+  }
 
   return (
     <div className="overflow-hidden rounded-lg border border-border/70 bg-card shadow-2xs">
@@ -99,20 +163,102 @@ export function AcceptanceBlock({
                 {st.label}
               </button>
               <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="text-sm text-foreground">{item.criterion}</div>
-                {item.evidence && (
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    {item.evidence}
-                  </p>
-                )}
-                {item.file && (
-                  <code className="inline-block rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                    {item.file}
-                  </code>
+                {canEdit && editing?.id === item.id ? (
+                  <div className="space-y-1.5">
+                    <Input
+                      autoFocus
+                      value={editing.criterion}
+                      onChange={(e) =>
+                        setEditing({ ...editing, criterion: e.target.value })
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          saveEdit();
+                        } else if (e.key === "Escape") {
+                          setEditing(null);
+                        }
+                      }}
+                      placeholder="Criterion"
+                      className="h-7 text-xs"
+                    />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Input
+                        value={editing.evidence}
+                        onChange={(e) =>
+                          setEditing({ ...editing, evidence: e.target.value })
+                        }
+                        placeholder="Evidence (optional)"
+                        className="h-6 min-w-32 flex-1 text-[11px]"
+                      />
+                      <Input
+                        value={editing.file}
+                        onChange={(e) =>
+                          setEditing({ ...editing, file: e.target.value })
+                        }
+                        placeholder="File path (optional)"
+                        className="h-6 min-w-28 flex-1 font-mono text-[11px]"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-6 px-2 text-[11px]"
+                        onClick={saveEdit}
+                      >
+                        Save
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        title="Click to edit criterion"
+                        onClick={() =>
+                          setEditing({
+                            id: item.id,
+                            criterion: item.criterion,
+                            evidence: item.evidence ?? "",
+                            file: item.file ?? "",
+                          })
+                        }
+                        className="text-left text-sm text-foreground hover:underline"
+                      >
+                        {item.criterion}
+                      </button>
+                    ) : (
+                      <div className="text-sm text-foreground">
+                        {item.criterion}
+                      </div>
+                    )}
+                    {item.evidence && (
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        {item.evidence}
+                      </p>
+                    )}
+                    {item.file && (
+                      <code className="inline-block rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        {item.file}
+                      </code>
+                    )}
+                  </>
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <AnchorNotePin blockId={block.id} anchor={itemAnchor} />
+                {canEdit && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/acc:opacity-100"
+                    aria-label={`Remove ${item.criterion}`}
+                    onClick={() => removeItem(item.id)}
+                  >
+                    <Icon name="Trash2" className="size-3" />
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="ghost"
@@ -127,7 +273,38 @@ export function AcceptanceBlock({
             </div>
           );
         })}
+        {block.items.length === 0 && !canEdit && (
+          <div className="px-3 py-3 text-xs italic text-muted-foreground">
+            No criteria yet.
+          </div>
+        )}
       </div>
+      {canEdit && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            addItem();
+          }}
+          className="flex items-center gap-1.5 border-t border-border/50 bg-muted/15 px-3 py-2"
+        >
+          <Input
+            autoFocus={autoFocus}
+            value={newCriterion}
+            onChange={(e) => setNewCriterion(e.target.value)}
+            placeholder="Add acceptance criterion…"
+            className="h-7 text-xs"
+          />
+          <Button
+            type="submit"
+            size="sm"
+            variant="secondary"
+            className="h-7 shrink-0 px-2.5 text-xs"
+            disabled={!newCriterion.trim()}
+          >
+            Add
+          </Button>
+        </form>
+      )}
     </div>
   );
 }

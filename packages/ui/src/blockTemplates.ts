@@ -1,6 +1,14 @@
 import type { ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
 
-export type UserCreatableBlockType = "markdown" | "text" | "checklist" | "table";
+export type UserCreatableBlockType =
+  | "markdown"
+  | "text"
+  | "checklist"
+  | "table"
+  | "board"
+  | "acceptance"
+  | "timeline"
+  | "image";
 
 export interface UserCreatableBlockTemplate {
   type: UserCreatableBlockType;
@@ -74,6 +82,60 @@ export const USER_CREATABLE_BLOCKS: readonly UserCreatableBlockTemplate[] = [
         { key: "col_3", label: "Column 3" },
       ],
       rows: [{ col_1: "", col_2: "", col_3: "" }],
+    }),
+  },
+  {
+    type: "board",
+    label: "Board",
+    description: "Kanban columns & draggable cards",
+    icon: "Kanban",
+    iconFallback: "Columns3",
+    createBlock: () => ({
+      id: makeBlockId("board"),
+      type: "board",
+      title: "Board",
+      columns: [
+        { id: "todo", title: "To do", cards: [] },
+        { id: "in_progress", title: "In progress", cards: [] },
+        { id: "done", title: "Done", cards: [] },
+      ],
+    }),
+  },
+  {
+    type: "acceptance",
+    label: "Acceptance",
+    description: "Verification criteria & pass/fail",
+    icon: "ShieldCheck",
+    iconFallback: "CheckCircle2",
+    createBlock: () => ({
+      id: makeBlockId("acceptance"),
+      type: "acceptance",
+      title: "Acceptance Criteria",
+      items: [],
+    }),
+  },
+  {
+    type: "timeline",
+    label: "Timeline",
+    description: "Milestones & dated events",
+    icon: "Clock",
+    createBlock: () => ({
+      id: makeBlockId("timeline"),
+      type: "timeline",
+      title: "Timeline",
+      events: [],
+    }),
+  },
+  {
+    type: "image",
+    label: "Image",
+    description: "Paste, drop, or link an image",
+    icon: "Image",
+    createBlock: () => ({
+      id: makeBlockId("image"),
+      type: "image",
+      title: "Image",
+      src: "",
     }),
   },
 ];
