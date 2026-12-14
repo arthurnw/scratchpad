@@ -439,7 +439,7 @@ export function BoardBlock({
               })}
 
               {col.cards.length === 0 && !canEditInline && (
-                <div className="flex flex-1 items-center justify-center rounded-md border border-dashed border-border/60 py-6 text-[11px] text-muted-foreground">
+                <div className="flex h-7 items-center justify-center rounded-md border border-dashed border-border/60 text-[11px] text-muted-foreground">
                   Drop card here
                 </div>
               )}

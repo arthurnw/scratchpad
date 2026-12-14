@@ -354,8 +354,10 @@ export function BlockShell({
         onDragStart={draggableBlock ? onDragStartBlock : undefined}
         onDragEnd={draggableBlock ? onDragEndBlock : undefined}
         className={`group/block relative rounded-lg transition-all duration-150 ${
-          isFrameless && editMode
-            ? "border border-dashed border-border/80 bg-card/40 px-2.5 py-2 focus-within:border-primary/50"
+          isFrameless
+            ? editMode
+              ? "border border-dashed border-border/80 bg-card/40 px-2.5 py-1.5 focus-within:border-primary/50"
+              : "border border-transparent px-2.5 py-1.5"
             : ""
         } ${justUpdated ? "scratchpad-block-updated" : ""} ${
           isDragging
