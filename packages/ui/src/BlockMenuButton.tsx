@@ -58,7 +58,26 @@ export function BlockMenuButton({
         ⋯
       </Button>
       {open && (
-        <div className="absolute right-0 top-6 z-40 w-44 rounded-lg border border-border bg-card p-1 text-xs text-card-foreground shadow-lg">
+        <div className="absolute right-0 top-6 z-40 w-48 rounded-lg border border-border bg-card p-1 text-xs text-card-foreground shadow-lg">
+          <button
+            type="button"
+            title={`Copy block ID: ${block.id}`}
+            onClick={() => {
+              setOpen(false);
+              void onCopyText(block.id).then((ok) => {
+                if (ok) {
+                  onToastSuccess(`Copied block ID: ${block.id}`);
+                }
+              });
+            }}
+            className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <span className="min-w-0 truncate font-mono text-[11px]">
+              #{block.id}
+            </span>
+            <Icon name="Copy" className="size-3 shrink-0 opacity-70" />
+          </button>
+          <div className="my-1 h-px bg-border/60" />
           {block.type === "html" ? (
             <button
               type="button"

@@ -1600,6 +1600,11 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               }
             : undefined
         }
+        onCopyBlockId={(id) => {
+          void onCopyText(id).then((ok) => {
+            if (ok) onToastSuccess(`Copied block ID: ${id}`);
+          });
+        }}
         onToggleWidth={
           transport.upsertBlock && variant === "card" && !activeLayout
             ? () => {

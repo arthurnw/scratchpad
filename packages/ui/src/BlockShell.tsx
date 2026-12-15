@@ -59,6 +59,7 @@ interface BlockShellProps {
   /** When true and onRenameTitle is set, clicking the title edits it inline */
   editMode?: boolean;
   onRenameTitle?: (title: string) => void;
+  onCopyBlockId?: (blockId: string) => void;
   onToggleWidth?: () => void;
   onRemoveBlock?: () => void;
   /** Drag-to-reorder support */
@@ -110,6 +111,7 @@ export function BlockShell({
   hideRectOverlays = false,
   editMode = false,
   onRenameTitle,
+  onCopyBlockId,
   onToggleWidth,
   onRemoveBlock,
   draggableBlock = false,
@@ -124,10 +126,18 @@ export function BlockShell({
   );
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(block.title ?? "");
+  const [copiedId, setCopiedId] = useState(false);
   const isCollapsible = Boolean(block.collapsible || block.collapsed);
   const [collapsed, setCollapsed] = useState(Boolean(block.collapsed));
   const badgeRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     setCollapsed(Boolean(block.collapsed));
@@ -199,6 +209,25 @@ export function BlockShell({
 
   const unresolvedCount = annotations.filter((a) => !a.resolved).length;
   const scopeLabel = blockLabel(block, block.id);
+
+  const blockIdChip = editMode ? (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onCopyBlockId?.(block.id);
+        setCopiedId(true);
+        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = setTimeout(() => setCopiedId(false), 1200);
+      }}
+      title={`Block ID: ${block.id} (click to copy)`}
+      aria-label={`Copy block ID ${block.id}`}
+      className="inline-flex max-w-[150px] shrink-0 items-center gap-1 rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+    >
+      <span className="truncate">#{block.id}</span>
+      {copiedId && <Icon name="Check" className="size-2.5 shrink-0 text-primary" />}
+    </button>
+  ) : null;
 
   function computePopoverPos(): { left: number; top: number } {
     const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
@@ -368,7 +397,11 @@ export function BlockShell({
     const showTopRow =
       !isFrameless &&
       Boolean(
-        block.title || unresolvedCount > 0 || headerActions || isCollapsible,
+        block.title ||
+          unresolvedCount > 0 ||
+          headerActions ||
+          isCollapsible ||
+          editMode,
       );
 
     return (
@@ -406,6 +439,7 @@ export function BlockShell({
                   <DragGripSvg className="size-3.5" />
                 </span>
               )}
+              {blockIdChip}
               {badgeButton}
             </div>
             <div className="flex shrink-0 items-center gap-1">
@@ -467,6 +501,7 @@ export function BlockShell({
                   </h3>
                 )
               )}
+              {blockIdChip}
               {badgeButton}
             </div>
             <div className="flex shrink-0 items-center gap-1">
@@ -613,6 +648,7 @@ export function BlockShell({
               {block.type}
             </span>
           )}
+          {blockIdChip}
           {badgeButton}
         </div>
         <div className="flex shrink-0 items-center gap-1">
