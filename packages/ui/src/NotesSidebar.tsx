@@ -1,6 +1,7 @@
 import { useMemo, useState, type ClipboardEvent } from "react";
 import { useScratchpadAdapter } from "./adapter.tsx";
 import { Button, Icon } from "./primitives.tsx";
+import { ZoomPanLightbox } from "./ZoomPanLightbox.tsx";
 import { blockLabel, formatAnchorLabel } from "@arthurnw/scratchpad-core/format";
 import type {
   AnnotationAnchor,
@@ -1030,18 +1031,20 @@ export function NotesSidebar({
         )}
       </div>
 
-      {lightboxUrl && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-background/90 p-6 backdrop-blur-xs"
-          onClick={() => setLightboxUrl(null)}
-        >
+      <ZoomPanLightbox
+        open={lightboxUrl !== null}
+        onClose={() => setLightboxUrl(null)}
+        title="Note screenshot"
+      >
+        {lightboxUrl && (
           <img
             src={lightboxUrl}
             alt="Note screenshot"
-            className="max-h-full max-w-full rounded-lg border border-border shadow-lg"
+            draggable={false}
+            className="block max-h-[82vh] max-w-[92vw] rounded-lg border border-border object-contain shadow-lg select-none"
           />
-        </div>
-      )}
+        )}
+      </ZoomPanLightbox>
     </aside>
   );
 }

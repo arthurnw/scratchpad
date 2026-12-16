@@ -3588,6 +3588,7 @@ function renderBlockBody(
           threadId={handlers.threadId}
           block={block}
           editMode={handlers.editMode}
+          themeVars={handlers.themeVars}
           annotations={handlers.annotations}
           onUpdateBlock={handlers.onUpdateBlock}
           onAnnotate={handlers.onAnnotate}

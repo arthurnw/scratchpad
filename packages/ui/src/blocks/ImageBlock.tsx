@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useScratchpadAdapter } from "../adapter.tsx";
 import { Button, Icon, Input } from "../primitives.tsx";
+import { ZoomPanLightbox } from "../ZoomPanLightbox.tsx";
 import {
   NOTE_IMAGE_PREFIX,
   type AnnotationAnchor,
@@ -22,6 +23,7 @@ interface ImageBlockProps {
   threadId: string;
   block: ImageBlockData;
   editMode?: boolean;
+  themeVars?: Record<string, string>;
   annotations: ScratchpadAnnotation[];
   onUpdateBlock?: (next: ImageBlockData) => void;
   onAnnotate: (anchor: AnnotationAnchor) => void;
@@ -40,6 +42,7 @@ export function ImageBlock({
   threadId,
   block,
   editMode = false,
+  themeVars,
   annotations,
   onUpdateBlock,
   onAnnotate,
@@ -365,18 +368,20 @@ export function ImageBlock({
         )
       )}
 
-      {lightbox && !loadError && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-background/90 p-6 backdrop-blur-xs"
-          onClick={() => setLightbox(false)}
-        >
-          <img
-            src={url}
-            alt={block.alt ?? block.title ?? "Scratchpad image"}
-            className="max-h-full max-w-full rounded-lg border border-border shadow-lg"
-          />
-        </div>
-      )}
+      <ZoomPanLightbox
+        open={lightbox && !loadError}
+        onClose={() => setLightbox(false)}
+        title={block.title ?? block.alt ?? block.src}
+        caption={block.caption}
+        themeVars={themeVars}
+      >
+        <img
+          src={url}
+          alt={block.alt ?? block.title ?? "Scratchpad image"}
+          draggable={false}
+          className="block max-h-[82vh] max-w-[92vw] rounded-lg border border-border object-contain shadow-lg select-none"
+        />
+      </ZoomPanLightbox>
     </div>
   );
 }

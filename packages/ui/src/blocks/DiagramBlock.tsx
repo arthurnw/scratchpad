@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useScratchpadAdapter } from "../adapter.tsx";
 import { copySvgAsPng } from "../copySvgPng.ts";
 import { Button, Icon } from "../primitives.tsx";
+import { ZoomPanLightbox } from "../ZoomPanLightbox.tsx";
 import type { ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
 
 type DiagramBlockData = Extract<ScratchpadBlock, { type: "diagram" }>;
@@ -21,11 +22,19 @@ export function DiagramBlock({
   const Markdown = renderers.Markdown;
   const DiagramRenderer = renderers.Diagram;
   const [zoom, setZoom] = useState(1);
+  const [fullscreen, setFullscreen] = useState(false);
   const [selectedDetail, setSelectedDetail] = useState<string | null>(null);
   const diagramWrapRef = useRef<HTMLDivElement>(null);
   const detailEntries = block.details ? Object.entries(block.details) : [];
 
   const fenced = `\`\`\`mermaid\n${block.mermaid}\n\`\`\``;
+
+  async function handleCopyPng() {
+    const res = await copySvgAsPng(diagramWrapRef.current, `${block.id}.png`);
+    if (res === "copied") onToastSuccess("Copied diagram PNG");
+    else if (res === "downloaded") onToastSuccess("Downloaded diagram PNG");
+    else onToastError("Could not capture diagram PNG");
+  }
 
   return (
     <div className="space-y-2">
@@ -69,17 +78,19 @@ export function DiagramBlock({
           variant="ghost"
           size="sm"
           className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
-          onClick={async () => {
-            const res = await copySvgAsPng(
-              diagramWrapRef.current,
-              `${block.id}.png`,
-            );
-            if (res === "copied") onToastSuccess("Copied diagram PNG");
-            else if (res === "downloaded") onToastSuccess("Downloaded diagram PNG");
-            else onToastError("Could not capture diagram PNG");
-          }}
+          onClick={handleCopyPng}
         >
           PNG
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-6"
+          aria-label="Fullscreen diagram"
+          onClick={() => setFullscreen(true)}
+        >
+          <Icon name="Maximize2" className="size-3" />
         </Button>
         {onAnnotateBlock && (
           <Button
@@ -100,6 +111,7 @@ export function DiagramBlock({
         data-scratchpad-diagram={block.id}
         data-no-sidebar-swipe
         data-no-secondary-panel-swipe
+        onDoubleClick={() => setFullscreen(true)}
         className="overflow-auto rounded-lg border border-border/60 bg-card/60 p-4"
       >
         <div
@@ -151,6 +163,38 @@ export function DiagramBlock({
           )}
         </div>
       )}
+
+      <ZoomPanLightbox
+        open={fullscreen}
+        onClose={() => setFullscreen(false)}
+        title={block.title ?? "Diagram"}
+        caption={block.caption}
+        themeVars={themeVars}
+        toolbarExtra={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+            onClick={handleCopyPng}
+          >
+            PNG
+          </Button>
+        }
+      >
+        <div className="w-[92vw] max-w-[92vw] rounded-xl border border-border/60 bg-card p-6 shadow-lg">
+          {DiagramRenderer ? (
+            <DiagramRenderer
+              blockId={`${block.id}_fullscreen`}
+              source={block.mermaid}
+              themeId={themeId}
+              themeVars={themeVars}
+            />
+          ) : (
+            <Markdown content={fenced} />
+          )}
+        </div>
+      </ZoomPanLightbox>
     </div>
   );
 }
