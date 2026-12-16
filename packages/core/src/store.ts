@@ -6,7 +6,11 @@ import {
   SessionAccessModeSchema,
   SessionGrantAccessSchema,
   SessionMetadataPatchSchema,
+  SlideshowSlideSchema,
   applyChoicePatch,
+  findBlockById,
+  forEachBlock,
+  mapAllBlocks,
   type AcceptanceStatus,
   type AnnotationAnchor,
   type ChecklistStatus,
@@ -28,6 +32,7 @@ import {
   type SessionMetadata,
   type SessionMetadataPatch,
   type SessionSummary,
+  type SlideshowSlide,
   type TaskPriority,
   type Tone,
 } from "./schema.ts";
@@ -120,7 +125,7 @@ function collectDocumentSearchText(doc: ScratchpadDocument): string {
     if (t.detail) parts.push(t.detail);
     if (t.tag) parts.push(t.tag);
   }
-  for (const b of doc.blocks) {
+  forEachBlock(doc.blocks, (b) => {
     parts.push(b.id);
     if (b.title) parts.push(b.title);
     switch (b.type) {
@@ -177,6 +182,13 @@ function collectDocumentSearchText(doc: ScratchpadDocument): string {
       case "code_tour":
         for (const st of b.steps) parts.push(st.title, st.note);
         break;
+      case "slideshow":
+        for (const sl of b.slides) {
+          parts.push(sl.title);
+          if (sl.subtitle) parts.push(sl.subtitle);
+          if (sl.note) parts.push(sl.note);
+        }
+        break;
       case "variants":
         for (const opt of b.options) {
           parts.push(opt.label);
@@ -201,7 +213,7 @@ function collectDocumentSearchText(doc: ScratchpadDocument): string {
       default:
         break;
     }
-  }
+  });
   for (const a of doc.annotations) {
     parts.push(a.body);
     for (const r of a.replies ?? []) parts.push(r.body);
@@ -959,9 +971,19 @@ export class ScratchpadStore {
     const now = new Date().toISOString();
     const blocks = existing ? [...existing.blocks] : [];
     const idx = blocks.findIndex((b) => b.id === input.block.id);
+    let updatedNested = false;
 
     if (idx >= 0) {
       blocks[idx] = input.block;
+    } else if (
+      input.block.type !== "slideshow" &&
+      findBlockById(blocks, input.block.id)
+    ) {
+      const next = mapAllBlocks(blocks, (b) =>
+        b.id === input.block.id ? input.block : b,
+      );
+      blocks.splice(0, blocks.length, ...next);
+      updatedNested = true;
     } else if (input.afterBlockId) {
       const afterIdx = blocks.findIndex((b) => b.id === input.afterBlockId);
       if (afterIdx >= 0) {
@@ -976,7 +998,7 @@ export class ScratchpadStore {
     }
 
     let pages = existing?.pages ? existing.pages.map((p) => ({ ...p, blockIds: [...p.blockIds] })) : undefined;
-    if (input.pageId) {
+    if (input.pageId && !updatedNested) {
       if (!pages) {
         // Auto-seed an Overview page for any pre-existing blocks so nothing disappears
         const existingIds = (existing?.blocks ?? [])
@@ -1039,18 +1061,18 @@ export class ScratchpadStore {
     };
 
     const blockTitle = input.block.title?.trim() || input.block.id;
+    const isUpdate = idx >= 0 || updatedNested;
     const pendingEdits = byAgent
       ? (existing?.pendingEdits ?? [])
       : this.pushEdit(
           baseDoc,
           {
             target: input.block.id,
-            summary:
-              idx >= 0
-                ? `Updated ${input.block.type} block "${blockTitle}"`
-                : `Added ${input.block.type} block "${blockTitle}"`,
+            summary: isUpdate
+              ? `Updated ${input.block.type} block "${blockTitle}"`
+              : `Added ${input.block.type} block "${blockTitle}"`,
           },
-          idx >= 0 ? `block-update:${input.block.id}` : undefined,
+          isUpdate ? `block-update:${input.block.id}` : undefined,
         );
 
     const revision = (existing?.revision ?? 0) + 1;
@@ -1240,9 +1262,7 @@ export class ScratchpadStore {
     const existing = this.get(threadId);
     if (!existing) throw new Error("Scratchpad not found for thread");
 
-    const targetBlock = existing.blocks.find(
-      (block) => block.id === blockId && block.type === "checklist",
-    );
+    const targetBlock = findBlockById(existing.blocks, blockId);
     if (targetBlock?.type === "checklist" && targetBlock.source === "tasks") {
       return this.updateTask(threadId, itemId, { status }, byAgent);
     }
@@ -1250,7 +1270,7 @@ export class ScratchpadStore {
     let foundTitle = "";
     let prevStatus: ChecklistStatus = "todo";
     let found = false;
-    const blocks = existing.blocks.map((block) => {
+    const blocks = mapAllBlocks(existing.blocks, (block) => {
       if (block.id !== blockId || block.type !== "checklist") return block;
       return {
         ...block,
@@ -1317,7 +1337,7 @@ export class ScratchpadStore {
     let after: string | undefined;
     let found = false;
 
-    const blocks = existing.blocks.map((block) => {
+    const blocks = mapAllBlocks(existing.blocks, (block) => {
       if (block.id !== blockId || block.type !== "checklist") return block;
       found = true;
       if (action.kind === "add") {
@@ -1413,7 +1433,7 @@ export class ScratchpadStore {
 
     let found = false;
     let prevContent = "";
-    const blocks = existing.blocks.map((block) => {
+    const blocks = mapAllBlocks(existing.blocks, (block) => {
       if (block.id !== blockId || block.type !== "markdown") return block;
       found = true;
       prevContent = block.content;
@@ -1457,7 +1477,7 @@ export class ScratchpadStore {
 
     let found = false;
     let prevVal: unknown;
-    const blocks = existing.blocks.map((block) => {
+    const blocks = mapAllBlocks(existing.blocks, (block) => {
       if (block.id !== blockId || block.type !== "table") return block;
       if (rowIndex < 0 || rowIndex >= block.rows.length) return block;
       found = true;
@@ -1499,7 +1519,7 @@ export class ScratchpadStore {
 
     let found = false;
     let summary = "";
-    const blocks = existing.blocks.map((block) => {
+    const blocks = mapAllBlocks(existing.blocks, (block) => {
       if (block.id !== blockId || block.type !== "table") return block;
       found = true;
       if (action.kind === "add") {
@@ -1584,7 +1604,7 @@ export class ScratchpadStore {
 
     let found = false;
     let summary = "";
-    const blocks = existing.blocks.map((block) => {
+    const blocks = mapAllBlocks(existing.blocks, (block) => {
       if (block.id !== blockId || block.type !== "decision") return block;
       found = true;
       const criteria = patch.weights
@@ -1654,7 +1674,7 @@ export class ScratchpadStore {
     let foundQuestion = false;
     let summary = "";
 
-    const blocks = existing.blocks.map((block) => {
+    const blocks = mapAllBlocks(existing.blocks, (block) => {
       if (block.id !== blockId || block.type !== "choices") return block;
       foundBlock = true;
 
@@ -1711,7 +1731,7 @@ export class ScratchpadStore {
 
     let found = false;
     let summary = "";
-    const blocks = existing.blocks.map((block) => {
+    const blocks = mapAllBlocks(existing.blocks, (block) => {
       if (block.id !== blockId || block.type !== "inputs") return block;
       found = true;
       const merged = { ...(block.values ?? {}), ...patch };
@@ -1758,7 +1778,7 @@ export class ScratchpadStore {
 
     let found = false;
     let summary = "";
-    const blocks = existing.blocks.map((block) => {
+    const blocks = mapAllBlocks(existing.blocks, (block) => {
       if (block.id !== blockId || block.type !== "board") return block;
       let movingCard: (typeof block.columns)[number]["cards"][number] | null =
         null;
@@ -1823,7 +1843,7 @@ export class ScratchpadStore {
     let found = false;
     let criterion = "";
     let prevStatus: AcceptanceStatus = "pending";
-    const blocks = existing.blocks.map((block) => {
+    const blocks = mapAllBlocks(existing.blocks, (block) => {
       if (block.id !== blockId || block.type !== "acceptance") return block;
       return {
         ...block,
@@ -1872,7 +1892,7 @@ export class ScratchpadStore {
 
     let found = false;
     let label = "";
-    const blocks = existing.blocks.map((block) => {
+    const blocks = mapAllBlocks(existing.blocks, (block) => {
       if (block.id !== blockId || block.type !== "variants") return block;
       found = true;
       if (selectedId) {
@@ -1904,6 +1924,252 @@ export class ScratchpadStore {
       revision: existing.revision + 1,
       updatedAt: new Date().toISOString(),
       userMutatedSinceAgentRead: true,
+    });
+  }
+
+  // --- Surgical Slideshow Slide API ---
+
+  addSlide(
+    threadId: string,
+    blockId: string,
+    slideInput: SlideshowSlide,
+    opts?: { afterSlideId?: string; position?: "start" | "end" },
+    byAgent = true,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    const slide = SlideshowSlideSchema.parse(slideInput);
+    let found = false;
+    const blocks = existing.blocks.map((block) => {
+      if (block.id !== blockId || block.type !== "slideshow") return block;
+      found = true;
+      if (block.slides.some((s) => s.id === slide.id)) {
+        throw new Error(
+          `Slide "${slide.id}" already exists in slideshow "${blockId}"`,
+        );
+      }
+      if (block.slides.length >= 50) {
+        throw new Error(`Slideshow "${blockId}" already has the maximum of 50 slides`);
+      }
+      const nextSlides = [...block.slides];
+      if (opts?.afterSlideId) {
+        const afterIdx = nextSlides.findIndex((s) => s.id === opts.afterSlideId);
+        if (afterIdx >= 0) {
+          nextSlides.splice(afterIdx + 1, 0, slide);
+        } else {
+          nextSlides.push(slide);
+        }
+      } else if (opts?.position === "start") {
+        nextSlides.unshift(slide);
+      } else {
+        nextSlides.push(slide);
+      }
+      return { ...block, slides: nextSlides };
+    });
+
+    if (!found) {
+      throw new Error(`Slideshow block "${blockId}" not found`);
+    }
+
+    const pendingEdits = byAgent
+      ? existing.pendingEdits ?? []
+      : this.pushEdit(existing, {
+          target: `slideshow (${blockId})`,
+          summary: `Added slide "${slide.title}" (${slide.id})`,
+        });
+
+    const revision = existing.revision + 1;
+    return this.save({
+      ...existing,
+      blocks,
+      pendingEdits,
+      revision,
+      updatedAt: new Date().toISOString(),
+      lastAgentReadRevision: byAgent ? revision : existing.lastAgentReadRevision,
+      userMutatedSinceAgentRead: !byAgent,
+    });
+  }
+
+  updateSlide(
+    threadId: string,
+    blockId: string,
+    slideId: string,
+    patch: {
+      title?: string;
+      subtitle?: string | null;
+      note?: string | null;
+      blocks?: SlideshowSlide["blocks"];
+    },
+    byAgent = true,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    let foundBlock = false;
+    let foundSlide = false;
+    let slideTitle = slideId;
+    const blocks = existing.blocks.map((block) => {
+      if (block.id !== blockId || block.type !== "slideshow") return block;
+      foundBlock = true;
+      const nextSlides = block.slides.map((slide) => {
+        if (slide.id !== slideId) return slide;
+        foundSlide = true;
+        const candidate: SlideshowSlide = {
+          ...slide,
+          ...(patch.title !== undefined ? { title: patch.title } : {}),
+          ...(patch.blocks !== undefined ? { blocks: patch.blocks } : {}),
+        };
+        if (patch.subtitle === null) delete candidate.subtitle;
+        else if (patch.subtitle !== undefined) candidate.subtitle = patch.subtitle;
+        if (patch.note === null) delete candidate.note;
+        else if (patch.note !== undefined) candidate.note = patch.note;
+        const validated = SlideshowSlideSchema.parse(candidate);
+        slideTitle = validated.title;
+        return validated;
+      });
+      return { ...block, slides: nextSlides };
+    });
+
+    if (!foundBlock) {
+      throw new Error(`Slideshow block "${blockId}" not found`);
+    }
+    if (!foundSlide) {
+      throw new Error(`Slide "${slideId}" not found in slideshow "${blockId}"`);
+    }
+
+    const pendingEdits = byAgent
+      ? existing.pendingEdits ?? []
+      : this.pushEdit(
+          existing,
+          {
+            target: `slideshow (${blockId})`,
+            summary: `Updated slide "${slideTitle}" (${slideId})`,
+          },
+          `slide-update:${blockId}:${slideId}`,
+        );
+
+    const revision = existing.revision + 1;
+    return this.save({
+      ...existing,
+      blocks,
+      pendingEdits,
+      revision,
+      updatedAt: new Date().toISOString(),
+      lastAgentReadRevision: byAgent ? revision : existing.lastAgentReadRevision,
+      userMutatedSinceAgentRead: !byAgent,
+    });
+  }
+
+  removeSlide(
+    threadId: string,
+    blockId: string,
+    slideId: string,
+    byAgent = true,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    let foundBlock = false;
+    let foundSlide = false;
+    let removedTitle = slideId;
+    const blocks = existing.blocks.map((block) => {
+      if (block.id !== blockId || block.type !== "slideshow") return block;
+      foundBlock = true;
+      const target = block.slides.find((s) => s.id === slideId);
+      if (!target) return block;
+      foundSlide = true;
+      removedTitle = target.title;
+      if (block.slides.length <= 1) {
+        throw new Error(
+          `Cannot remove the last slide from slideshow "${blockId}" (remove the block instead)`,
+        );
+      }
+      return {
+        ...block,
+        slides: block.slides.filter((s) => s.id !== slideId),
+      };
+    });
+
+    if (!foundBlock) {
+      throw new Error(`Slideshow block "${blockId}" not found`);
+    }
+    if (!foundSlide) {
+      throw new Error(`Slide "${slideId}" not found in slideshow "${blockId}"`);
+    }
+
+    const pendingEdits = byAgent
+      ? existing.pendingEdits ?? []
+      : this.pushEdit(existing, {
+          target: `slideshow (${blockId})`,
+          summary: `Removed slide "${removedTitle}" (${slideId})`,
+        });
+
+    const revision = existing.revision + 1;
+    return this.save({
+      ...existing,
+      blocks,
+      pendingEdits,
+      revision,
+      updatedAt: new Date().toISOString(),
+      lastAgentReadRevision: byAgent ? revision : existing.lastAgentReadRevision,
+      userMutatedSinceAgentRead: !byAgent,
+    });
+  }
+
+  reorderSlides(
+    threadId: string,
+    blockId: string,
+    slideIds: string[],
+    byAgent = true,
+  ): ScratchpadDocument {
+    const existing = this.get(threadId);
+    if (!existing) throw new Error("Scratchpad not found for thread");
+
+    let found = false;
+    const blocks = existing.blocks.map((block) => {
+      if (block.id !== blockId || block.type !== "slideshow") return block;
+      found = true;
+      const byId = new Map(block.slides.map((s) => [s.id, s]));
+      const ordered: SlideshowSlide[] = [];
+      const seen = new Set<string>();
+      for (const id of slideIds) {
+        const slide = byId.get(id);
+        if (slide && !seen.has(id)) {
+          ordered.push(slide);
+          seen.add(id);
+        }
+      }
+      for (const slide of block.slides) {
+        if (!seen.has(slide.id)) ordered.push(slide);
+      }
+      return { ...block, slides: ordered };
+    });
+
+    if (!found) {
+      throw new Error(`Slideshow block "${blockId}" not found`);
+    }
+
+    const pendingEdits = byAgent
+      ? existing.pendingEdits ?? []
+      : this.pushEdit(
+          existing,
+          {
+            target: `slideshow (${blockId})`,
+            summary: "Reordered slides",
+          },
+          `slides-reorder:${blockId}`,
+        );
+
+    const revision = existing.revision + 1;
+    return this.save({
+      ...existing,
+      blocks,
+      pendingEdits,
+      revision,
+      updatedAt: new Date().toISOString(),
+      lastAgentReadRevision: byAgent ? revision : existing.lastAgentReadRevision,
+      userMutatedSinceAgentRead: !byAgent,
     });
   }
 
@@ -2219,7 +2485,7 @@ export class ScratchpadStore {
 
     let found = false;
     let mergedState: Record<string, unknown> = {};
-    const blocks = existing.blocks.map((block) => {
+    const blocks = mapAllBlocks(existing.blocks, (block) => {
       if (block.id !== blockId || block.type !== "html") return block;
       found = true;
       mergedState = { ...(block.state ?? {}), ...safeState };

@@ -511,7 +511,7 @@ export function applyChoicePatch(
   return nextQuestion;
 }
 
-export const ScratchpadBlockSchema = z.discriminatedUnion("type", [
+const NonSlideshowBlockSchemas = [
   MarkdownBlockSchema,
   ChecklistBlockSchema,
   MetricsBlockSchema,
@@ -531,8 +531,119 @@ export const ScratchpadBlockSchema = z.discriminatedUnion("type", [
   AcceptanceBlockSchema,
   CodeTourBlockSchema,
   VariantsBlockSchema,
+] as const;
+
+export const SlideChildBlockSchema = z.discriminatedUnion(
+  "type",
+  NonSlideshowBlockSchemas,
+);
+export type SlideChildBlock = z.infer<typeof SlideChildBlockSchema>;
+
+export const SlideshowSlideSchema = z.object({
+  id: z.string().min(1).max(120),
+  title: z.string().min(1).max(200),
+  subtitle: z.string().max(400).optional(),
+  note: z.string().max(8000).optional(),
+  blocks: z.array(SlideChildBlockSchema).max(20).default([]),
+});
+export type SlideshowSlide = z.infer<typeof SlideshowSlideSchema>;
+
+export const SlideshowBlockSchema = z.object({
+  ...BaseBlockFields,
+  type: z.literal("slideshow"),
+  slides: z.array(SlideshowSlideSchema).min(1).max(50),
+  aspect: z.enum(["auto", "16:9"]).optional(),
+});
+export type SlideshowBlock = z.infer<typeof SlideshowBlockSchema>;
+
+export const ScratchpadBlockSchema = z.discriminatedUnion("type", [
+  ...NonSlideshowBlockSchemas,
+  SlideshowBlockSchema,
 ]);
 export type ScratchpadBlock = z.infer<typeof ScratchpadBlockSchema>;
+
+export function forEachBlock(
+  blocks: readonly ScratchpadBlock[],
+  fn: (
+    block: ScratchpadBlock,
+    parent?: { slideshowId: string; slideId: string; slideIndex: number },
+  ) => void,
+): void {
+  for (const block of blocks) {
+    fn(block);
+    if (block.type === "slideshow") {
+      for (let i = 0; i < block.slides.length; i++) {
+        const slide = block.slides[i];
+        for (const child of slide.blocks) {
+          fn(child, { slideshowId: block.id, slideId: slide.id, slideIndex: i });
+        }
+      }
+    }
+  }
+}
+
+export function findBlockById(
+  blocks: readonly ScratchpadBlock[],
+  blockId: string,
+): ScratchpadBlock | undefined {
+  for (const block of blocks) {
+    if (block.id === blockId) return block;
+    if (block.type === "slideshow") {
+      for (const slide of block.slides) {
+        const found = slide.blocks.find((b) => b.id === blockId);
+        if (found) return found;
+      }
+    }
+  }
+  return undefined;
+}
+
+export function findSlideForBlockId(
+  blocks: readonly ScratchpadBlock[],
+  blockId: string,
+): { slideshowId: string; slideId: string; slideIndex: number } | null {
+  for (const block of blocks) {
+    if (block.type === "slideshow") {
+      for (let i = 0; i < block.slides.length; i++) {
+        const slide = block.slides[i];
+        if (slide.blocks.some((b) => b.id === blockId)) {
+          return { slideshowId: block.id, slideId: slide.id, slideIndex: i };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+export function mapAllBlocks(
+  blocks: ScratchpadBlock[],
+  fn: (block: ScratchpadBlock) => ScratchpadBlock,
+): ScratchpadBlock[] {
+  return blocks.map((block) => {
+    const mapped = fn(block);
+    if (mapped.type === "slideshow") {
+      let changed = false;
+      const nextSlides = mapped.slides.map((slide) => {
+        let slideChanged = false;
+        const nextBlocks = slide.blocks.map((child) => {
+          const updated = fn(child);
+          if (updated !== child && updated.type !== "slideshow") {
+            slideChanged = true;
+            return updated;
+          }
+          return child;
+        });
+        if (slideChanged) {
+          changed = true;
+          return { ...slide, blocks: nextBlocks };
+        }
+        return slide;
+      });
+      return changed ? { ...mapped, slides: nextSlides } : mapped;
+    }
+    return mapped;
+  });
+}
 
 export const AnnotationAnchorSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("block") }),

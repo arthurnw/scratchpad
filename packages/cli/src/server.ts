@@ -27,10 +27,13 @@ import {
   SessionAccessRequestStatusSchema,
   SessionGrantAccessSchema,
   SessionMetadataPatchSchema,
+  SlideChildBlockSchema,
+  SlideshowSlideSchema,
   TableCellSchema,
   TaskPrioritySchema,
   ToneSchema,
   buildPortableSnapshot,
+  findBlockById,
   readNoteImageFile,
   renderExportHtml,
   saveNoteImageDataUrl,
@@ -561,7 +564,7 @@ export function createHttpApp(
 
   app.get("/api/doc/:id/blocks/:blockId", (c) => {
     const doc = ctx.store.get(c.req.param("id"));
-    const block = doc?.blocks.find((b) => b.id === c.req.param("blockId"));
+    const block = doc ? findBlockById(doc.blocks, c.req.param("blockId")) : undefined;
     if (!block) return c.text("Block not found", 404);
     return c.json(block);
   });
@@ -617,6 +620,104 @@ export function createHttpApp(
       source === "agent",
     );
     if (!doc) return c.text("Scratchpad not found", 404);
+    emit(id, doc.revision, source, false);
+    return c.json(doc);
+  });
+
+  app.get("/api/doc/:id/blocks/:blockId/slides", (c) => {
+    const doc = ctx.store.get(c.req.param("id"));
+    const block = doc?.blocks.find((b) => b.id === c.req.param("blockId"));
+    if (!block || block.type !== "slideshow") {
+      return c.text("Slideshow block not found", 404);
+    }
+    return c.json(block.slides);
+  });
+
+  app.get("/api/doc/:id/blocks/:blockId/slides/:slideId", (c) => {
+    const doc = ctx.store.get(c.req.param("id"));
+    const block = doc?.blocks.find((b) => b.id === c.req.param("blockId"));
+    if (!block || block.type !== "slideshow") {
+      return c.text("Slideshow block not found", 404);
+    }
+    const slide = block.slides.find((s) => s.id === c.req.param("slideId"));
+    if (!slide) return c.text("Slide not found", 404);
+    return c.json(slide);
+  });
+
+  app.post("/api/doc/:id/blocks/:blockId/slides", async (c) => {
+    const id = c.req.param("id");
+    const blockId = c.req.param("blockId");
+    const raw = (await c.req.json()) as Record<string, unknown>;
+    const slide = SlideshowSlideSchema.parse(raw.slide ?? raw);
+    const afterSlideId =
+      (typeof raw.afterSlideId === "string" ? raw.afterSlideId : undefined) ??
+      (c.req.query("afterSlideId") || undefined);
+    const positionRaw =
+      (typeof raw.position === "string" ? raw.position : undefined) ??
+      c.req.query("position");
+    const position =
+      positionRaw === "start" || positionRaw === "end"
+        ? positionRaw
+        : undefined;
+    const source = c.req.query("source") === "user" ? "user" : "agent";
+    const doc = ctx.store.addSlide(
+      id,
+      blockId,
+      slide,
+      { afterSlideId, position },
+      source === "agent",
+    );
+    emit(id, doc.revision, source, false);
+    return c.json(doc);
+  });
+
+  app.post("/api/doc/:id/blocks/:blockId/slides/reorder", async (c) => {
+    const id = c.req.param("id");
+    const blockId = c.req.param("blockId");
+    const body = z
+      .object({ slideIds: z.array(z.string().min(1)).max(50) })
+      .parse(await c.req.json());
+    const source = c.req.query("source") === "user" ? "user" : "agent";
+    const doc = ctx.store.reorderSlides(
+      id,
+      blockId,
+      body.slideIds,
+      source === "agent",
+    );
+    emit(id, doc.revision, source, false);
+    return c.json(doc);
+  });
+
+  app.patch("/api/doc/:id/blocks/:blockId/slides/:slideId", async (c) => {
+    const id = c.req.param("id");
+    const blockId = c.req.param("blockId");
+    const slideId = c.req.param("slideId");
+    const patch = z
+      .object({
+        title: z.string().min(1).max(200).optional(),
+        subtitle: z.string().max(400).nullable().optional(),
+        note: z.string().max(8000).nullable().optional(),
+        blocks: z.array(SlideChildBlockSchema).max(20).optional(),
+      })
+      .parse(await c.req.json());
+    const source = c.req.query("source") === "user" ? "user" : "agent";
+    const doc = ctx.store.updateSlide(
+      id,
+      blockId,
+      slideId,
+      patch,
+      source === "agent",
+    );
+    emit(id, doc.revision, source, false);
+    return c.json(doc);
+  });
+
+  app.delete("/api/doc/:id/blocks/:blockId/slides/:slideId", (c) => {
+    const id = c.req.param("id");
+    const blockId = c.req.param("blockId");
+    const slideId = c.req.param("slideId");
+    const source = c.req.query("source") === "user" ? "user" : "agent";
+    const doc = ctx.store.removeSlide(id, blockId, slideId, source === "agent");
     emit(id, doc.revision, source, false);
     return c.json(doc);
   });

@@ -9,7 +9,8 @@ export type UserCreatableBlockType =
   | "board"
   | "acceptance"
   | "timeline"
-  | "image";
+  | "image"
+  | "slideshow";
 
 export interface UserCreatableBlockTemplate {
   type: UserCreatableBlockType;
@@ -140,6 +141,26 @@ export const USER_CREATABLE_BLOCKS: readonly UserCreatableBlockTemplate[] = [
       type: "timeline",
       title: "Timeline",
       events: [],
+    }),
+  },
+  {
+    type: "slideshow",
+    label: "Slideshow",
+    description: "Guided tour or presentation deck",
+    icon: "Presentation",
+    iconFallback: "LayoutGrid",
+    createBlock: () => ({
+      id: makeBlockId("slideshow"),
+      type: "slideshow",
+      title: "Slideshow",
+      slides: [
+        {
+          id: makeBlockId("slide"),
+          title: "Slide 1",
+          note: "",
+          blocks: [],
+        },
+      ],
     }),
   },
 ];

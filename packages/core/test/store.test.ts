@@ -17,6 +17,7 @@ import {
   summarizeDocumentForAgent,
 } from "../src/format.ts";
 import { ScratchpadPrefsStore } from "../src/prefs.ts";
+import { DEFAULT_PREFS } from "../src/schema.ts";
 import { MIGRATIONS, ScratchpadStore } from "../src/store.ts";
 
 function createStore() {
@@ -1057,5 +1058,167 @@ describe("ScratchpadStore", () => {
       reorderedAll.blocks.map((b) => b.id),
       ["md_2", "checklist_1"],
     );
+  });
+
+  it("supports slideshow blocks with embedded child blocks, surgical slide CRUD, interactive mutations, and portable export", async () => {
+    const store = createStore();
+    let doc = store.setDoc("thr_slides", {
+      title: "Architecture Review Deck",
+      pages: [{ id: "deck-tab", title: "Deck", blockIds: ["tour"] }],
+      blocks: [
+        {
+          id: "tour",
+          type: "slideshow",
+          title: "Auth Migration Tour",
+          aspect: "16:9",
+          slides: [
+            {
+              id: "s1",
+              title: "Overview",
+              subtitle: "Why we moved token verification",
+              note: "Walk through the latency drop first.",
+              blocks: [
+                {
+                  id: "s1_code",
+                  type: "code",
+                  path: "src/auth.ts",
+                  from: 1,
+                  to: 10,
+                },
+                {
+                  id: "s1_img",
+                  type: "image",
+                  src: "arch.png",
+                  width: "half",
+                },
+              ],
+            },
+            {
+              id: "s2",
+              title: "Sign-off",
+              blocks: [
+                {
+                  id: "s2_choices",
+                  type: "choices",
+                  questions: [
+                    {
+                      id: "ship",
+                      question: "Ready to roll out?",
+                      allowOther: true,
+                      selectedIds: [],
+                      options: [
+                        { id: "yes", label: "Ship it", recommended: true },
+                        { id: "hold", label: "Hold" },
+                      ],
+                    },
+                  ],
+                },
+                {
+                  id: "s2_checks",
+                  type: "checklist",
+                  items: [{ id: "c1", title: "Run smoke test", status: "todo" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    // Page open-action counts include unanswered choices inside slideshow child blocks
+    assert.equal(getPageOpenActionCounts(doc, doc.pages![0]).openChoices, 1);
+
+    // Interactive mutations work on nested child blocks inside slides
+    doc = store.updateChoice("thr_slides", "s2_choices", "ship", {
+      selectedIds: ["yes"],
+    });
+    doc = store.toggleChecklistItem("thr_slides", "s2_checks", "c1", "done");
+    assert.equal(getPageOpenActionCounts(doc, doc.pages![0]).openChoices, 0);
+
+    // Upserting a child block ID updates it in place inside its slide instead of duplicating top-level
+    doc = store.upsertBlock("thr_slides", {
+      block: {
+        id: "s1_img",
+        type: "image",
+        src: "arch-v2.png",
+        width: "half",
+      },
+    });
+    assert.equal(doc.blocks.length, 1);
+
+    // Surgical slide add / update / reorder / remove
+    doc = store.addSlide(
+      "thr_slides",
+      "tour",
+      {
+        id: "s1b",
+        title: "Benchmarks",
+        blocks: [
+          {
+            id: "s1b_metrics",
+            type: "metrics",
+            items: [{ label: "p99", value: 12, unit: "ms" }],
+          },
+        ],
+      },
+      { afterSlideId: "s1" },
+    );
+    let deck = doc.blocks[0];
+    assert.equal(deck.type, "slideshow");
+    assert.deepEqual(
+      deck.slides.map((s) => s.id),
+      ["s1", "s1b", "s2"],
+    );
+
+    doc = store.updateSlide("thr_slides", "tour", "s1b", {
+      title: "Latency Benchmarks",
+      note: "Measured across 3 regions",
+    });
+    deck = doc.blocks[0];
+    assert.equal(deck.type, "slideshow");
+    assert.equal(deck.slides[1].title, "Latency Benchmarks");
+    assert.equal(deck.slides[1].note, "Measured across 3 regions");
+
+    doc = store.reorderSlides("thr_slides", "tour", ["s1", "s2", "s1b"]);
+    deck = doc.blocks[0];
+    assert.equal(deck.type, "slideshow");
+    assert.deepEqual(
+      deck.slides.map((s) => s.id),
+      ["s1", "s2", "s1b"],
+    );
+
+    doc = store.removeSlide("thr_slides", "tour", "s1b");
+    deck = doc.blocks[0];
+    assert.equal(deck.type, "slideshow");
+    assert.deepEqual(
+      deck.slides.map((s) => s.id),
+      ["s1", "s2"],
+    );
+
+    // Summary and chat formatting include slideshow and nested selections
+    const summary = summarizeDocumentForAgent(doc);
+    assert.ok(summary.includes("2 slides (16:9)"));
+    assert.ok(summary.includes("Slide 1 (s1) Overview"));
+
+    // Portable export recurses into slide blocks and scopes child annotations
+    doc = store.addAnnotation("thr_slides", {
+      blockId: "s1_code",
+      body: "Check edge cache TTL",
+      author: "user",
+    });
+    const snap = await buildPortableSnapshot(doc, DEFAULT_PREFS, {
+      blockId: "tour",
+      readSnippet: async (p) => `// inlined ${p}`,
+      readImageDataUrl: async (src) => `data:image/png;base64,${src}`,
+    });
+    assert.equal(snap.doc.annotations.length, 1);
+    const exportedDeck = snap.doc.blocks[0];
+    assert.equal(exportedDeck.type, "slideshow");
+    const exportedCode = exportedDeck.slides[0].blocks[0];
+    const exportedImg = exportedDeck.slides[0].blocks[1];
+    assert.equal(exportedCode.type, "code");
+    assert.equal(exportedCode.content, "// inlined src/auth.ts");
+    assert.equal(exportedImg.type, "image");
+    assert.equal(exportedImg.src, "data:image/png;base64,arch-v2.png");
   });
 });

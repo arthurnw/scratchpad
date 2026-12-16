@@ -1,10 +1,11 @@
-import type {
-  AnnotationAnchor,
-  ChoiceQuestion,
-  ScratchpadBlock,
-  ScratchpadDocument,
-  ScratchpadPage,
-  ScratchpadPendingEdit,
+import {
+  forEachBlock,
+  type AnnotationAnchor,
+  type ChoiceQuestion,
+  type ScratchpadBlock,
+  type ScratchpadDocument,
+  type ScratchpadPage,
+  type ScratchpadPendingEdit,
 } from "./schema.ts";
 
 export interface PageOpenActionCounts {
@@ -13,22 +14,34 @@ export interface PageOpenActionCounts {
   total: number;
 }
 
+function buildAllBlocksMap(blocks: readonly ScratchpadBlock[]): Map<string, ScratchpadBlock> {
+  const map = new Map<string, ScratchpadBlock>();
+  forEachBlock(blocks, (b) => {
+    map.set(b.id, b);
+  });
+  return map;
+}
+
 export function getPageOpenActionCounts(
   doc: ScratchpadDocument,
   page: ScratchpadPage,
 ): PageOpenActionCounts {
-  const blocksById = new Map(doc.blocks.map((b) => [b.id, b]));
-  const pageBlockIds = new Set(page.blockIds);
+  const topById = new Map(doc.blocks.map((b) => [b.id, b]));
+  const pageBlockIds = new Set<string>(page.blockIds);
   let openChoices = 0;
   for (const id of page.blockIds) {
-    const block = blocksById.get(id);
-    if (block?.type === "choices") {
-      for (const q of block.questions) {
-        if (formatChoicePicks(q).length === 0) {
-          openChoices += 1;
+    const block = topById.get(id);
+    if (!block) continue;
+    forEachBlock([block], (b) => {
+      pageBlockIds.add(b.id);
+      if (b.type === "choices") {
+        for (const q of b.questions) {
+          if (formatChoicePicks(q).length === 0) {
+            openChoices += 1;
+          }
         }
       }
-    }
+    });
   }
   const openAnnotations = doc.annotations.filter(
     (a) =>
@@ -50,12 +63,14 @@ export function formatCompactOutline(doc: ScratchpadDocument): string {
   const pages = doc.pages ?? [];
 
   const totalCollapsed = doc.blocks.filter((b) => b.collapsed).length;
-  const totalOpenChoices = doc.blocks.reduce((sum, b) => {
-    if (b.type !== "choices") return sum;
-    return (
-      sum + b.questions.filter((q) => formatChoicePicks(q).length === 0).length
-    );
-  }, 0);
+  let totalOpenChoices = 0;
+  forEachBlock(doc.blocks, (b) => {
+    if (b.type === "choices") {
+      totalOpenChoices += b.questions.filter(
+        (q) => formatChoicePicks(q).length === 0,
+      ).length;
+    }
+  });
   const totalOpenNotes = doc.annotations.filter((a) => !a.resolved).length;
 
   const headerParts = [
@@ -221,7 +236,7 @@ export function formatAnnotationsForChat(
   doc: ScratchpadDocument,
   onlyUnresolved = true,
 ): string {
-  const blocksById = new Map(doc.blocks.map((b) => [b.id, b]));
+  const blocksById = buildAllBlocksMap(doc.blocks);
   const notes = doc.annotations.filter((a) =>
     onlyUnresolved ? !a.resolved : true,
   );
@@ -270,7 +285,7 @@ export function formatAnnotationsForChat(
 
   // Include interactive selections and checklist status if not already covered in pendingEdits
   const editedTargets = new Set(edits.map((e) => e.target));
-  for (const block of doc.blocks) {
+  forEachBlock(doc.blocks, (block) => {
     if (
       block.type === "decision" &&
       block.selectedOptionId &&
@@ -306,7 +321,7 @@ export function formatAnnotationsForChat(
         );
       }
     }
-  }
+  });
 
   return lines.join("\n");
 }
@@ -314,7 +329,7 @@ export function formatAnnotationsForChat(
 export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
   const unresolved = doc.annotations.filter((a) => !a.resolved);
   const resolved = doc.annotations.filter((a) => a.resolved);
-  const blocksById = new Map(doc.blocks.map((b) => [b.id, b]));
+  const blocksById = buildAllBlocksMap(doc.blocks);
 
   const out: string[] = [];
   out.push(
@@ -424,6 +439,19 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
           block.selectedId
         : "none";
       out.push(`- **${label}**${collapsedTag}: selected=${picked}`);
+    } else if (block.type === "slideshow") {
+      out.push(
+        `- **${label}**${collapsedTag}: ${block.slides.length} slide${block.slides.length === 1 ? "" : "s"}${block.aspect ? ` (${block.aspect})` : ""}`,
+      );
+      for (let idx = 0; idx < block.slides.length; idx++) {
+        const slide = block.slides[idx];
+        const childList = slide.blocks
+          .map((c) => `${c.type}:${c.id}`)
+          .join(", ");
+        out.push(
+          `  - Slide ${idx + 1} (${slide.id}) ${slide.title}${childList ? ` [${childList}]` : ""}`,
+        );
+      }
     } else if (block.type === "html") {
       const stateKeys = block.state ? Object.keys(block.state) : [];
       out.push(

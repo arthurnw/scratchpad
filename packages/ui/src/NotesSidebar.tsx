@@ -3,10 +3,11 @@ import { useScratchpadAdapter } from "./adapter.tsx";
 import { Button, Icon } from "./primitives.tsx";
 import { ZoomPanLightbox } from "./ZoomPanLightbox.tsx";
 import { blockLabel, formatAnchorLabel } from "@arthurnw/scratchpad-core/format";
-import type {
-  AnnotationAnchor,
-  ScratchpadAnnotation,
-  ScratchpadBlock,
+import {
+  forEachBlock,
+  type AnnotationAnchor,
+  type ScratchpadAnnotation,
+  type ScratchpadBlock,
 } from "@arthurnw/scratchpad-core/schema";
 
 type StatusFilter = "open" | "done" | "all";
@@ -102,14 +103,20 @@ export function NotesSidebar({
   const [uploadingEdit, setUploadingEdit] = useState(false);
   const [submittingEdit, setSubmittingEdit] = useState(false);
 
-  const blocksById = useMemo(
-    () => new Map(blocks.map((b) => [b.id, b])),
-    [blocks],
-  );
+  const blocksById = useMemo(() => {
+    const map = new Map<string, ScratchpadBlock>();
+    forEachBlock(blocks, (b) => {
+      map.set(b.id, b);
+    });
+    return map;
+  }, [blocks]);
   const blockOrder = useMemo(() => {
     const map = new Map<string, number>();
     map.set("__canvas__", -1);
-    blocks.forEach((b, i) => map.set(b.id, i));
+    let idx = 0;
+    forEachBlock(blocks, (b) => {
+      map.set(b.id, idx++);
+    });
     return map;
   }, [blocks]);
 

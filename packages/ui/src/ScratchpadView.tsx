@@ -20,6 +20,8 @@ import {
 } from "@arthurnw/scratchpad-core/format";
 import {
   DEFAULT_PREFS,
+  findSlideForBlockId,
+  forEachBlock,
   type AcceptanceStatus,
   type AnnotationAnchor,
   type ChecklistStatus,
@@ -31,6 +33,7 @@ import {
   type ScratchpadDocument,
   type ScratchpadPage,
   type ScratchpadPrefsPatch,
+  type SlideChildBlock,
 } from "@arthurnw/scratchpad-core/schema";
 import { AnnotationThread } from "./AnnotationThread";
 import { AnnotationUiProvider, anchorKey } from "./AnchorNotePin.tsx";
@@ -99,6 +102,7 @@ import { ImageBlock } from "./blocks/ImageBlock";
 import { InputsBlock } from "./blocks/InputsBlock";
 import { MarkdownBlock } from "./blocks/MarkdownBlock";
 import { MetricsBlock } from "./blocks/MetricsBlock";
+import { SlideshowBlock } from "./blocks/SlideshowBlock";
 import { TableBlock } from "./blocks/TableBlock";
 import { TimelineBlock } from "./blocks/TimelineBlock";
 import { VariantsBlock } from "./blocks/VariantsBlock";
@@ -213,6 +217,11 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
   const [activeFormats, setActiveFormats] =
     useState<ActiveFormatState>(EMPTY_FORMATS);
   const [presentMode, setPresentMode] = useState(false);
+  const [slideJump, setSlideJump] = useState<{
+    slideshowId: string;
+    slideId: string;
+    nonce: number;
+  } | null>(null);
   const [recentlyUpdatedIds, setRecentlyUpdatedIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -839,6 +848,26 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
 
       if (!doc) return;
 
+      // Arrow keys step through pages in multi-page Present Mode
+      if (presentMode && doc.pages && doc.pages.length > 1) {
+        if (key === "ArrowRight" || key === "PageDown") {
+          e.preventDefault();
+          const idx = doc.pages.findIndex((p) => p.id === activeTab);
+          const cur = idx >= 0 ? idx : 0;
+          const next = Math.min(doc.pages.length - 1, cur + 1);
+          setActiveTab(doc.pages[next].id);
+          return;
+        }
+        if (key === "ArrowLeft" || key === "PageUp") {
+          e.preventDefault();
+          const idx = doc.pages.findIndex((p) => p.id === activeTab);
+          const cur = idx >= 0 ? idx : 0;
+          const prev = Math.max(0, cur - 1);
+          setActiveTab(doc.pages[prev].id);
+          return;
+        }
+      }
+
       const lower = key.toLowerCase();
       if (lower === "a") {
         e.preventDefault();
@@ -1247,23 +1276,63 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       root.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
-    const blockEl = root.querySelector(
-      `[data-scratchpad-block="${CSS.escape(blockId)}"]`,
-    );
-    const aKey = anchor ? anchorKey(anchor) : "block";
-    const targetEl =
-      aKey !== "block" && blockEl
-        ? blockEl.querySelector(
-            `[data-scratchpad-anchor="${CSS.escape(aKey)}"]`,
-          ) ?? blockEl
-        : blockEl;
-    if (targetEl) {
-      targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
-      targetEl.classList.add("ring-2", "ring-primary");
-      setTimeout(() => {
-        targetEl.classList.remove("ring-2", "ring-primary");
-      }, 1200);
+
+    let scrollTargetBlockId = blockId;
+    if (doc) {
+      const slideLoc = findSlideForBlockId(doc.blocks, blockId);
+      if (slideLoc) {
+        setSlideJump({
+          slideshowId: slideLoc.slideshowId,
+          slideId: slideLoc.slideId,
+          nonce: Date.now(),
+        });
+        scrollTargetBlockId = slideLoc.slideshowId;
+      } else {
+        const target = doc.blocks.find((b) => b.id === blockId);
+        if (target?.type === "slideshow" && anchor?.kind === "item") {
+          setSlideJump({
+            slideshowId: target.id,
+            slideId: anchor.itemId,
+            nonce: Date.now(),
+          });
+        }
+      }
+
+      if (doc.pages && doc.pages.length > 1) {
+        const ownerPage = doc.pages.find((p) =>
+          p.blockIds.includes(scrollTargetBlockId),
+        );
+        if (ownerPage && activeTab !== ownerPage.id) {
+          setActiveTab(ownerPage.id);
+        }
+      }
     }
+
+    const doScroll = () => {
+      const slideChildEl = root.querySelector(
+        `[data-scratchpad-slide-block="${CSS.escape(blockId)}"]`,
+      );
+      const blockEl =
+        slideChildEl ??
+        root.querySelector(
+          `[data-scratchpad-block="${CSS.escape(scrollTargetBlockId)}"]`,
+        );
+      const aKey = anchor ? anchorKey(anchor) : "block";
+      const targetEl =
+        aKey !== "block" && blockEl
+          ? blockEl.querySelector(
+              `[data-scratchpad-anchor="${CSS.escape(aKey)}"]`,
+            ) ?? blockEl
+          : blockEl;
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        targetEl.classList.add("ring-2", "ring-primary");
+        setTimeout(() => {
+          targetEl.classList.remove("ring-2", "ring-primary");
+        }, 1200);
+      }
+    };
+    requestAnimationFrame(() => requestAnimationFrame(doScroll));
   }
 
   const activeTheme = SCRATCHPAD_THEMES[themeId];
@@ -1415,10 +1484,14 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
     (a) => showResolved || !a.resolved,
   );
 
-  const blocksById = new Map(doc.blocks.map((b) => [b.id, b]));
+  const blocksById = new Map<string, ScratchpadBlock>();
+  forEachBlock(doc.blocks, (b) => {
+    blocksById.set(b.id, b);
+  });
+  const topBlocksById = new Map(doc.blocks.map((b) => [b.id, b]));
   const visibleBlocks: ScratchpadBlock[] = activePage
     ? activePage.blockIds
-        .map((id) => blocksById.get(id))
+        .map((id) => topBlocksById.get(id))
         .filter((b): b is ScratchpadBlock => Boolean(b))
     : doc.blocks;
   const activeLayout: string | undefined = activePage
@@ -1513,6 +1586,77 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             : null
         }
       />
+    );
+  }
+
+  function renderSlideChildBlock(child: SlideChildBlock) {
+    const childNotes = doc!.annotations.filter((a) => a.blockId === child.id);
+    const hasInternalNoteButton =
+      child.type === "diff" ||
+      child.type === "diagram" ||
+      child.type === "chart" ||
+      child.type === "compare";
+    const body = renderBlockBody(projectBlockWithTasks(child, doc!.tasks ?? []), {
+      threadId,
+      editMode: false,
+      autoFocus: false,
+      themeId,
+      themeMode: activeTheme.mode,
+      themeVars: activeTheme.vars,
+      annotations: childNotes,
+      onToggleChecklist: (itemId, status) =>
+        void handleToggleChecklist(child, itemId, status),
+      onEditChecklist: (action) => void handleEditChecklist(child, action),
+      onSaveMarkdown: (content) => void handleUpdateMarkdown(child.id, content),
+      onEditTableCell: (rowIndex, colKey, value) =>
+        void handleUpdateTableCell(child.id, rowIndex, colKey, value),
+      onEditTableRows: (action) => void handleEditTableRows(child.id, action),
+      onUpdateTableColumns:
+        transport.upsertBlock && child.type === "table"
+          ? (columns, rows) =>
+              void handleUpdateBlock({ ...child, columns, rows })
+          : undefined,
+      onUpdateBlock: transport.upsertBlock
+        ? (nextBlock) => void handleUpdateBlock(nextBlock)
+        : undefined,
+      onUpdateDecision: (patch) => void handleUpdateDecision(child.id, patch),
+      onUpdateChoice: (questionId, patch) =>
+        void handleUpdateChoice(child.id, questionId, patch),
+      onUpdateInputs: (values) => void handleUpdateInputs(child.id, values),
+      onMoveBoardCard: (cardId, targetColumnId, targetIndex) =>
+        void handleMoveBoardCard(child, cardId, targetColumnId, targetIndex),
+      onUpdateAcceptance: (itemId, status) =>
+        void handleUpdateAcceptance(child.id, itemId, status),
+      onSelectVariant: (selectedId) =>
+        void handleSelectVariant(child.id, selectedId),
+      onUpdateHtmlState: (state) => void handleUpdateHtmlState(child.id, state),
+      onProposeToChat: (text) => handleInsertToComposer(text),
+      onAnnotate: (anchor, point) => openComposer(child.id, anchor, point),
+      onAnnotateBlock: hasInternalNoteButton
+        ? () => openComposer(child.id, { kind: "block" })
+        : undefined,
+    });
+
+    if (!child.title) {
+      return body;
+    }
+    return (
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <h5 className="text-xs font-medium text-muted-foreground">
+            {child.title}
+          </h5>
+          <button
+            type="button"
+            onClick={() => openComposer(child.id, { kind: "block" })}
+            title={`Add note on "${child.title}"`}
+            className="rounded p-0.5 text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <Icon name="MessageSquarePlus" className="size-3" />
+          </button>
+        </div>
+        {body}
+      </div>
     );
   }
 
@@ -1724,6 +1868,12 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
           onAnnotateBlock: hasInternalNoteButton
             ? () => openComposer(block.id, { kind: "block" })
             : undefined,
+          renderChildBlock: renderSlideChildBlock,
+          allAnnotations: doc!.annotations,
+          jumpToSlideId:
+            slideJump && slideJump.slideshowId === block.id
+              ? slideJump.slideId
+              : null,
         })}
       </BlockShell>
     );
@@ -2643,23 +2793,39 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               </button>
             )}
           </div>
-          {PersonalNotesComp && (
-            <button
-              type="button"
-              onClick={() => setActiveTab("__my_notes__")}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
-                isMyNotesTab
-                  ? "bg-primary/15 text-primary"
-                  : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-              }`}
-              title="Private WYSIWYG scratchpad — hidden from agents"
-            >
-              <span>Notes</span>
-              {hasPersonalNotesContent && (
-                <span className="size-1.5 rounded-full bg-primary" />
-              )}
-            </button>
-          )}
+          <div className="flex shrink-0 items-center gap-1">
+            {hasMultiplePages && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (isMyNotesTab && pages[0]) setActiveTab(pages[0].id);
+                  setPresentMode(true);
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                title="Present pages as a slide deck (P)"
+              >
+                <Icon name="Maximize2" className="size-3" />
+                <span>Present</span>
+              </button>
+            )}
+            {PersonalNotesComp && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("__my_notes__")}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  isMyNotesTab
+                    ? "bg-primary/15 text-primary"
+                    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                }`}
+                title="Private WYSIWYG scratchpad — hidden from agents"
+              >
+                <span>Notes</span>
+                {hasPersonalNotesContent && (
+                  <span className="size-1.5 rounded-full bg-primary" />
+                )}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -3213,6 +3379,68 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       </div>
       </AnnotationUiProvider>
 
+      {/* Multi-page Present Mode bottom deck bar */}
+      {presentMode && hasMultiplePages && (() => {
+        const curIdx = Math.max(
+          0,
+          pages.findIndex((p) => p.id === activePage?.id),
+        );
+        const pct = ((curIdx + 1) / pages.length) * 100;
+        return (
+          <div className="shrink-0 border-t border-border/60 bg-card/85">
+            <div className="h-0.5 w-full bg-muted/40">
+              <div
+                className="h-full bg-primary transition-all duration-200"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3 px-5 py-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 px-2.5 text-xs"
+                disabled={curIdx === 0}
+                onClick={() => setActiveTab(pages[curIdx - 1].id)}
+              >
+                ‹ Prev
+              </Button>
+              <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
+                {pages.map((p, idx) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setActiveTab(p.id)}
+                    className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                      idx === curIdx
+                        ? "bg-primary/15 text-primary"
+                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                    }`}
+                  >
+                    {idx + 1}. {p.title}
+                  </button>
+                ))}
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {curIdx + 1}/{pages.length}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={curIdx === pages.length - 1}
+                  onClick={() => setActiveTab(pages[curIdx + 1].id)}
+                >
+                  Next ›
+                </Button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Item-scoped anchored note popover (opens when clicking a note pin on an item) */}
       {anchorPopover && (() => {
         const targetKey = anchorKey(anchorPopover.anchor);
@@ -3501,6 +3729,9 @@ function renderBlockBody(
     point?: { x: number; y: number },
   ) => void;
     onAnnotateBlock?: () => void;
+    renderChildBlock?: (child: SlideChildBlock) => React.ReactNode;
+    allAnnotations?: ScratchpadAnnotation[];
+    jumpToSlideId?: string | null;
   },
 ) {
   switch (block.type) {
@@ -3647,6 +3878,16 @@ function renderBlockBody(
           threadId={handlers.threadId}
           block={block}
           themeMode={handlers.themeMode}
+          onAnnotate={handlers.onAnnotate}
+        />
+      );
+    case "slideshow":
+      return (
+        <SlideshowBlock
+          block={block}
+          renderChildBlock={handlers.renderChildBlock ?? (() => null)}
+          annotations={handlers.allAnnotations ?? handlers.annotations}
+          jumpToSlideId={handlers.jumpToSlideId}
           onAnnotate={handlers.onAnnotate}
         />
       );

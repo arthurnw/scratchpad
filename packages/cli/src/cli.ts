@@ -11,10 +11,13 @@ import {
   SessionAccessModeSchema,
   SessionAccessRequestStatusSchema,
   SessionGrantAccessSchema,
+  SlideChildBlockSchema,
+  SlideshowSlideSchema,
   TaskPrioritySchema,
   ToneSchema,
   blockLabel,
   buildPortableSnapshot,
+  findBlockById,
   formatAnchorLabel,
   renderExportHtml,
   slugifyFilename,
@@ -146,6 +149,7 @@ Usage:
 Core commands:
   session   ls | show | meta | mode | grant | revoke | request | requests | approve | deny | clear | rm
   block     ls | get | set | pick | rm       Inspect or mutate individual blocks
+  slide     ls | get | add | update | rm | reorder   Manage slides in a slideshow block
   task      ls | get | add | update | done | rm | reorder   Manage canonical tasks
   note      ls | get | add | edit | reply | resolve | reopen | rm  Manage comment threads
   layout    get | set                        Read or replace HTML/CSS layout
@@ -758,7 +762,7 @@ try {
       if (sub === "get") {
         const blockId = args[0];
         if (!blockId) fail("Missing <BLOCK_ID>.");
-        const block = doc?.blocks.find((b) => b.id === blockId);
+        const block = doc ? findBlockById(doc.blocks, blockId) : undefined;
         if (!block) fail(`Block "${blockId}" not found.`);
         printJson(block);
         break;
@@ -890,6 +894,149 @@ try {
         break;
       }
       fail(`Unknown block subcommand "${sub}".`, "Run `scratchpad block --help`.");
+    }
+
+    case "slide": {
+      if (wantHelp || !sub) {
+        console.log(`Usage:
+  scratchpad slide ls <BLOCK_ID> [-s SESSION] [--json] [-q]
+  scratchpad slide get <BLOCK_ID> <SLIDE_ID> [-s SESSION] [--json]
+  scratchpad slide add <BLOCK_ID> [-s SESSION] (--data '<json>' | --file <path|->) [--after SLIDE_ID] [--position start|end] [--json]
+  scratchpad slide update <BLOCK_ID> <SLIDE_ID> [-s SESSION] [--title T] [--subtitle S] [--note N] [--data '<json>' | --file <path|->] [--json]
+  scratchpad slide reorder <BLOCK_ID> <SLIDE_ID>... [-s SESSION] [--json]
+  scratchpad slide rm <BLOCK_ID> <SLIDE_ID> [-s SESSION]`);
+        break;
+      }
+      requireAccess(sessionId, sub === "ls" || sub === "get" ? "read" : "write");
+      const blockId = args[0];
+      if (!blockId) {
+        fail("Missing <BLOCK_ID>.", `Usage: scratchpad slide ${sub} <BLOCK_ID> ...`);
+      }
+      if (sub === "ls") {
+        const doc = ctx.store.get(sessionId);
+        const block = doc?.blocks.find((b) => b.id === blockId);
+        if (!block || block.type !== "slideshow") {
+          fail(`Slideshow block "${blockId}" not found.`);
+        }
+        if (asJson) printJson(block.slides);
+        else if (quiet) {
+          for (const s of block.slides) console.log(s.id);
+        } else {
+          block.slides.forEach((s, idx) => {
+            console.log(`${idx + 1}\t${s.id}\t${s.title}\t(${s.blocks.length} blocks)`);
+          });
+        }
+        break;
+      }
+      if (sub === "get") {
+        const slideId = args[1];
+        if (!slideId) {
+          fail("Missing <SLIDE_ID>.", "Usage: scratchpad slide get <BLOCK_ID> <SLIDE_ID>");
+        }
+        const doc = ctx.store.get(sessionId);
+        const block = doc?.blocks.find((b) => b.id === blockId);
+        if (!block || block.type !== "slideshow") {
+          fail(`Slideshow block "${blockId}" not found.`);
+        }
+        const slide = block.slides.find((s) => s.id === slideId);
+        if (!slide) fail(`Slide "${slideId}" not found in "${blockId}".`);
+        printJson(slide);
+        break;
+      }
+      if (sub === "add") {
+        const raw = JSON.parse(readInputText(parsed, "data"));
+        const slide = SlideshowSlideSchema.parse(raw);
+        const updated = ctx.store.addSlide(sessionId, blockId, slide, {
+          afterSlideId: strFlag(parsed, "after"),
+          position: strFlag(parsed, "position") as "start" | "end" | undefined,
+        });
+        if (asJson) printJson(slide);
+        else if (quiet) console.log(slide.id);
+        else {
+          console.log(
+            `Added slide "${slide.id}" to "${blockId}" (rev ${updated.revision}).`,
+          );
+        }
+        break;
+      }
+      if (sub === "update") {
+        const slideId = args[1];
+        if (!slideId) {
+          fail("Missing <SLIDE_ID>.", "Usage: scratchpad slide update <BLOCK_ID> <SLIDE_ID> ...");
+        }
+        let patch: {
+          title?: string;
+          subtitle?: string | null;
+          note?: string | null;
+          blocks?: z.infer<typeof SlideChildBlockSchema>[];
+        } = {};
+        if (
+          strFlag(parsed, "data") !== undefined ||
+          strFlag(parsed, "file") !== undefined ||
+          boolFlag(parsed, "stdin")
+        ) {
+          const raw = JSON.parse(readInputText(parsed, "data")) as Record<string, unknown>;
+          patch = z
+            .object({
+              title: z.string().min(1).max(200).optional(),
+              subtitle: z.string().max(400).nullable().optional(),
+              note: z.string().max(8000).nullable().optional(),
+              blocks: z.array(SlideChildBlockSchema).max(20).optional(),
+            })
+            .parse(raw);
+        }
+        const title = strFlag(parsed, "title");
+        const subtitle = strFlag(parsed, "subtitle");
+        const note = strFlag(parsed, "note");
+        if (title !== undefined) patch.title = title;
+        if (subtitle !== undefined) patch.subtitle = subtitle || null;
+        if (note !== undefined) patch.note = note || null;
+        if (Object.keys(patch).length === 0) {
+          fail(
+            "No slide fields provided to update.",
+            "Pass --title, --subtitle, --note, --data '<json>', or --file <path|->.",
+          );
+        }
+        const updated = ctx.store.updateSlide(sessionId, blockId, slideId, patch);
+        const updatedBlock = updated.blocks.find((b) => b.id === blockId);
+        const slide =
+          updatedBlock?.type === "slideshow"
+            ? updatedBlock.slides.find((s) => s.id === slideId)
+            : undefined;
+        if (asJson) printJson(slide ?? updated);
+        else if (quiet) console.log(slideId);
+        else {
+          console.log(
+            `Updated slide "${slideId}" in "${blockId}" (rev ${updated.revision}).`,
+          );
+        }
+        break;
+      }
+      if (sub === "reorder") {
+        const slideIds = args.slice(1);
+        if (slideIds.length === 0) {
+          fail("Missing <SLIDE_ID>...", "Usage: scratchpad slide reorder <BLOCK_ID> <SLIDE_ID>...");
+        }
+        const updated = ctx.store.reorderSlides(sessionId, blockId, slideIds);
+        if (asJson) printJson(updated);
+        else console.log(`Reordered slides in "${blockId}" (rev ${updated.revision}).`);
+        break;
+      }
+      if (sub === "rm" || sub === "remove") {
+        const slideId = args[1];
+        if (!slideId) {
+          fail("Missing <SLIDE_ID>.", "Usage: scratchpad slide rm <BLOCK_ID> <SLIDE_ID>");
+        }
+        const updated = ctx.store.removeSlide(sessionId, blockId, slideId);
+        if (asJson) printJson(updated);
+        else console.log(`Removed slide "${slideId}" from "${blockId}" (rev ${updated.revision}).`);
+        break;
+      }
+      fail(
+        `Unknown slide subcommand "${sub}".`,
+        "Run `scratchpad slide --help` for available subcommands.",
+      );
+      break;
     }
 
     case "task": {

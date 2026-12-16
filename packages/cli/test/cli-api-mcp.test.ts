@@ -959,4 +959,120 @@ describe("Scratchpad MCP Server (stdio)", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("supports slideshow blocks and surgical slide CRUD via CLI `slide` and HTTP `/slides` endpoints", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sp-slides-"));
+    const env = {
+      XDG_DATA_HOME: path.join(tmp, "data"),
+      XDG_CONFIG_HOME: path.join(tmp, "config"),
+      SCRATCHPAD_SESSION: "slides-test",
+      SCRATCHPAD_CALLER: "test:owner",
+    };
+    const ctx = createStandaloneContext({
+      dataDir: path.join(tmp, "data", "scratchpad"),
+      workspaceRoot: tmp,
+    });
+    try {
+      const slideshow = {
+        id: "deck",
+        type: "slideshow",
+        title: "Guided Review",
+        slides: [
+          {
+            id: "intro",
+            title: "Context",
+            note: "Start here",
+            blocks: [
+              { id: "intro_md", type: "markdown", content: "Hello world" },
+            ],
+          },
+        ],
+      };
+
+      runCli(["block", "set", "deck", "--file", "-"], env, JSON.stringify(slideshow));
+
+      // CLI slide add + ls -q + get + update
+      runCli(
+        [
+          "slide",
+          "add",
+          "deck",
+          "--data",
+          JSON.stringify({ id: "wrap", title: "Wrap-up", blocks: [] }),
+        ],
+        env,
+      );
+      const ids = runCli(["slide", "ls", "deck", "-q"], env).trim().split("\n");
+      assert.deepEqual(ids, ["intro", "wrap"]);
+
+      const updatedSlide = JSON.parse(
+        runCli(
+          [
+            "slide",
+            "update",
+            "deck",
+            "wrap",
+            "--title",
+            "Next Steps",
+            "--note",
+            "Ship on Friday",
+            "--json",
+          ],
+          env,
+        ),
+      );
+      assert.equal(updatedSlide.title, "Next Steps");
+      assert.equal(updatedSlide.note, "Ship on Friday");
+
+      // HTTP slide endpoints
+      const app = createHttpApp(ctx);
+      const listRes = await app.request("/api/doc/slides-test/blocks/deck/slides", {
+        headers: { "X-Scratchpad-Caller": "test:owner" },
+      });
+      assert.equal(listRes.status, 200);
+      const slides = (await listRes.json()) as Array<{ id: string; title: string }>;
+      assert.equal(slides.length, 2);
+
+      const postRes = await app.request("/api/doc/slides-test/blocks/deck/slides", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Scratchpad-Caller": "test:owner",
+        },
+        body: JSON.stringify({
+          slide: { id: "mid", title: "Middle", blocks: [] },
+          afterSlideId: "intro",
+        }),
+      });
+      assert.equal(postRes.status, 200);
+
+      const reorderRes = await app.request(
+        "/api/doc/slides-test/blocks/deck/slides/reorder",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Scratchpad-Caller": "test:owner",
+          },
+          body: JSON.stringify({ slideIds: ["wrap", "mid", "intro"] }),
+        },
+      );
+      assert.equal(reorderRes.status, 200);
+
+      const delRes = await app.request(
+        "/api/doc/slides-test/blocks/deck/slides/mid",
+        {
+          method: "DELETE",
+          headers: { "X-Scratchpad-Caller": "test:owner" },
+        },
+      );
+      assert.equal(delRes.status, 200);
+
+      const finalIds = runCli(["slide", "ls", "deck", "-q"], env).trim().split("\n");
+      assert.deepEqual(finalIds, ["wrap", "intro"]);
+    } finally {
+      ctx.db.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

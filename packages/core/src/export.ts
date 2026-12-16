@@ -1,7 +1,9 @@
-import type {
-  ScratchpadBlock,
-  ScratchpadDocument,
-  ScratchpadPrefs,
+import {
+  forEachBlock,
+  type ScratchpadBlock,
+  type ScratchpadDocument,
+  type ScratchpadPrefs,
+  type SlideChildBlock,
 } from "./schema.ts";
 
 export interface ScratchpadExportSnapshot {
@@ -39,6 +41,81 @@ function isRemoteOrDataUrl(src: string): boolean {
   );
 }
 
+async function resolvePortableBlock<T extends ScratchpadBlock>(
+  block: T,
+  resolvers: ExportResolvers,
+): Promise<T> {
+  if (
+    block.type === "code" &&
+    block.content === undefined &&
+    block.path &&
+    resolvers.readSnippet
+  ) {
+    const content = await resolvers.readSnippet(
+      block.path,
+      block.from,
+      block.to,
+    );
+    return (content !== null ? { ...block, content } : block) as T;
+  }
+  if (block.type === "code_tour" && resolvers.readSnippet) {
+    const nextSteps = [];
+    for (const step of block.steps) {
+      if (step.files && step.files.length > 0) {
+        const nextFiles = [];
+        for (const f of step.files) {
+          if (f.content === undefined && !f.patch) {
+            const content = await resolvers.readSnippet(f.path, f.from, f.to);
+            nextFiles.push(content !== null ? { ...f, content } : f);
+          } else {
+            nextFiles.push(f);
+          }
+        }
+        nextSteps.push({ ...step, files: nextFiles });
+      } else if (step.path && step.content === undefined && !step.patch) {
+        const content = await resolvers.readSnippet(
+          step.path,
+          step.from,
+          step.to,
+        );
+        nextSteps.push(content !== null ? { ...step, content } : step);
+      } else {
+        nextSteps.push(step);
+      }
+    }
+    return { ...block, steps: nextSteps } as T;
+  }
+  if (
+    block.type === "image" &&
+    !isRemoteOrDataUrl(block.src) &&
+    resolvers.readImageDataUrl
+  ) {
+    const dataUrl = await resolvers.readImageDataUrl(block.src);
+    return (dataUrl ? { ...block, src: dataUrl } : block) as T;
+  }
+  if (block.type === "compare" && resolvers.readImageDataUrl) {
+    const beforeSrc = isRemoteOrDataUrl(block.beforeSrc)
+      ? block.beforeSrc
+      : (await resolvers.readImageDataUrl(block.beforeSrc)) ?? block.beforeSrc;
+    const afterSrc = isRemoteOrDataUrl(block.afterSrc)
+      ? block.afterSrc
+      : (await resolvers.readImageDataUrl(block.afterSrc)) ?? block.afterSrc;
+    return { ...block, beforeSrc, afterSrc } as T;
+  }
+  if (block.type === "slideshow") {
+    const nextSlides = [];
+    for (const slide of block.slides) {
+      const nextBlocks: SlideChildBlock[] = [];
+      for (const child of slide.blocks) {
+        nextBlocks.push(await resolvePortableBlock(child, resolvers));
+      }
+      nextSlides.push({ ...slide, blocks: nextBlocks });
+    }
+    return { ...block, slides: nextSlides } as T;
+  }
+  return block;
+}
+
 export async function buildPortableSnapshot(
   rawDoc: ScratchpadDocument,
   prefs: ScratchpadPrefs,
@@ -49,27 +126,32 @@ export async function buildPortableSnapshot(
   if (resolvers.blockId) {
     const target = rawDoc.blocks.find((b) => b.id === resolvers.blockId);
     if (target) {
+      const targetIds = new Set<string>();
+      forEachBlock([target], (b) => targetIds.add(b.id));
       doc = {
         ...rawDoc,
         title: target.title ? `${rawDoc.title} — ${target.title}` : rawDoc.title,
         layout: undefined,
         pages: undefined,
         blocks: [target],
-        annotations: rawDoc.annotations.filter((a) => a.blockId === target.id),
+        annotations: rawDoc.annotations.filter((a) => targetIds.has(a.blockId)),
       };
     }
   } else if (resolvers.pageId && rawDoc.pages) {
     const page = rawDoc.pages.find((p) => p.id === resolvers.pageId);
     if (page) {
       const idSet = new Set(page.blockIds);
+      const pageBlocks = rawDoc.blocks.filter((b) => idSet.has(b.id));
+      const allPageBlockIds = new Set<string>();
+      forEachBlock(pageBlocks, (b) => allPageBlockIds.add(b.id));
       doc = {
         ...rawDoc,
         title: `${rawDoc.title} — ${page.title}`,
         layout: page.layout,
         pages: undefined,
-        blocks: rawDoc.blocks.filter((b) => idSet.has(b.id)),
+        blocks: pageBlocks,
         annotations: rawDoc.annotations.filter(
-          (a) => a.blockId === "__canvas__" || idSet.has(a.blockId),
+          (a) => a.blockId === "__canvas__" || allPageBlockIds.has(a.blockId),
         ),
       };
     }
@@ -78,45 +160,7 @@ export async function buildPortableSnapshot(
   const blocks: ScratchpadBlock[] = [];
 
   for (const block of doc.blocks) {
-    if (block.type === "code" && block.content === undefined && block.path && resolvers.readSnippet) {
-      const content = await resolvers.readSnippet(block.path, block.from, block.to);
-      blocks.push(content !== null ? { ...block, content } : block);
-    } else if (block.type === "code_tour" && resolvers.readSnippet) {
-      const nextSteps = [];
-      for (const step of block.steps) {
-        if (step.files && step.files.length > 0) {
-          const nextFiles = [];
-          for (const f of step.files) {
-            if (f.content === undefined && !f.patch) {
-              const content = await resolvers.readSnippet(f.path, f.from, f.to);
-              nextFiles.push(content !== null ? { ...f, content } : f);
-            } else {
-              nextFiles.push(f);
-            }
-          }
-          nextSteps.push({ ...step, files: nextFiles });
-        } else if (step.path && step.content === undefined && !step.patch) {
-          const content = await resolvers.readSnippet(step.path, step.from, step.to);
-          nextSteps.push(content !== null ? { ...step, content } : step);
-        } else {
-          nextSteps.push(step);
-        }
-      }
-      blocks.push({ ...block, steps: nextSteps });
-    } else if (block.type === "image" && !isRemoteOrDataUrl(block.src) && resolvers.readImageDataUrl) {
-      const dataUrl = await resolvers.readImageDataUrl(block.src);
-      blocks.push(dataUrl ? { ...block, src: dataUrl } : block);
-    } else if (block.type === "compare" && resolvers.readImageDataUrl) {
-      const beforeSrc = isRemoteOrDataUrl(block.beforeSrc)
-        ? block.beforeSrc
-        : (await resolvers.readImageDataUrl(block.beforeSrc)) ?? block.beforeSrc;
-      const afterSrc = isRemoteOrDataUrl(block.afterSrc)
-        ? block.afterSrc
-        : (await resolvers.readImageDataUrl(block.afterSrc)) ?? block.afterSrc;
-      blocks.push({ ...block, beforeSrc, afterSrc });
-    } else {
-      blocks.push(block);
-    }
+    blocks.push(await resolvePortableBlock(block, resolvers));
   }
 
   const includeAnnotations = resolvers.includeAnnotations ?? true;

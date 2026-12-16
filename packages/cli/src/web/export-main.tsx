@@ -1,6 +1,7 @@
 import type { ScratchpadExportSnapshot } from "@arthurnw/scratchpad-core/export";
 import {
   applyChoicePatch,
+  mapAllBlocks,
   type ScratchpadDocument,
   type ScratchpadPrefs,
 } from "@arthurnw/scratchpad-core/schema";
@@ -190,7 +191,7 @@ function createInMemoryTransport(
       return touch();
     },
     toggleChecklistItem: async (_id, blockId, itemId, status) => {
-      doc.blocks = doc.blocks.map((b) =>
+      doc.blocks = mapAllBlocks(doc.blocks, (b) =>
         b.id === blockId && b.type === "checklist"
           ? {
               ...b,
@@ -203,7 +204,7 @@ function createInMemoryTransport(
       return touch();
     },
     editChecklist: async (_id, blockId, action) => {
-      doc.blocks = doc.blocks.map((b) => {
+      doc.blocks = mapAllBlocks(doc.blocks, (b) => {
         if (b.id !== blockId || b.type !== "checklist") return b;
         if (action.kind === "add") {
           return {
@@ -240,13 +241,13 @@ function createInMemoryTransport(
       return touch();
     },
     updateMarkdown: async (_id, blockId, content) => {
-      doc.blocks = doc.blocks.map((b) =>
+      doc.blocks = mapAllBlocks(doc.blocks, (b) =>
         b.id === blockId && b.type === "markdown" ? { ...b, content } : b,
       );
       return touch();
     },
     updateTableCell: async (_id, blockId, rowIndex, colKey, value) => {
-      doc.blocks = doc.blocks.map((b) =>
+      doc.blocks = mapAllBlocks(doc.blocks, (b) =>
         b.id === blockId && b.type === "table"
           ? {
               ...b,
@@ -259,7 +260,7 @@ function createInMemoryTransport(
       return touch();
     },
     editTableRows: async (_id, blockId, action) => {
-      doc.blocks = doc.blocks.map((b) => {
+      doc.blocks = mapAllBlocks(doc.blocks, (b) => {
         if (b.id !== blockId || b.type !== "table") return b;
         if (action.kind === "add") {
           const empty: Record<string, string> = {};
@@ -271,7 +272,7 @@ function createInMemoryTransport(
       return touch();
     },
     updateDecision: async (_id, blockId, patch) => {
-      doc.blocks = doc.blocks.map((b) => {
+      doc.blocks = mapAllBlocks(doc.blocks, (b) => {
         if (b.id !== blockId || b.type !== "decision") return b;
         return {
           ...b,
@@ -289,7 +290,7 @@ function createInMemoryTransport(
       return touch();
     },
     updateChoice: async (_id, blockId, questionId, patch) => {
-      doc.blocks = doc.blocks.map((b) => {
+      doc.blocks = mapAllBlocks(doc.blocks, (b) => {
         if (b.id !== blockId || b.type !== "choices") return b;
         return {
           ...b,
@@ -301,7 +302,7 @@ function createInMemoryTransport(
       return touch();
     },
     updateInputs: async (_id, blockId, values) => {
-      doc.blocks = doc.blocks.map((b) =>
+      doc.blocks = mapAllBlocks(doc.blocks, (b) =>
         b.id === blockId && b.type === "inputs"
           ? { ...b, values: { ...(b.values ?? {}), ...values } }
           : b,
@@ -309,7 +310,7 @@ function createInMemoryTransport(
       return touch();
     },
     moveBoardCard: async (_id, blockId, cardId, targetColumnId, targetIndex) => {
-      doc.blocks = doc.blocks.map((b) => {
+      doc.blocks = mapAllBlocks(doc.blocks, (b) => {
         if (b.id !== blockId || b.type !== "board") return b;
         let moving: (typeof b.columns)[number]["cards"][number] | null = null;
         const stripped = b.columns.map((c) => {
@@ -332,7 +333,7 @@ function createInMemoryTransport(
       return touch();
     },
     updateAcceptanceStatus: async (_id, blockId, itemId, status) => {
-      doc.blocks = doc.blocks.map((b) =>
+      doc.blocks = mapAllBlocks(doc.blocks, (b) =>
         b.id === blockId && b.type === "acceptance"
           ? {
               ...b,
@@ -343,13 +344,13 @@ function createInMemoryTransport(
       return touch();
     },
     selectVariant: async (_id, blockId, selectedId) => {
-      doc.blocks = doc.blocks.map((b) =>
+      doc.blocks = mapAllBlocks(doc.blocks, (b) =>
         b.id === blockId && b.type === "variants" ? { ...b, selectedId } : b,
       );
       return touch();
     },
     updateHtmlState: async (_id, blockId, state) => {
-      doc.blocks = doc.blocks.map((b) =>
+      doc.blocks = mapAllBlocks(doc.blocks, (b) =>
         b.id === blockId && b.type === "html"
           ? { ...b, state: { ...(b.state ?? {}), ...state } }
           : b,
