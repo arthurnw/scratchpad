@@ -1,8 +1,13 @@
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useScratchpadAdapter } from "../adapter.tsx";
 import { copySvgAsPng } from "../copySvgPng.ts";
 import { Button, Icon } from "../primitives.tsx";
 import { ZoomPanLightbox } from "../ZoomPanLightbox.tsx";
+import {
+  getFlowchartDirection,
+  setFlowchartDirection,
+  shouldAutoReflowFlowchartToVertical,
+} from "@arthurnw/scratchpad-core/mermaid";
 import type { ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
 
 type DiagramBlockData = Extract<ScratchpadBlock, { type: "diagram" }>;
@@ -24,10 +29,57 @@ export function DiagramBlock({
   const [zoom, setZoom] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
   const [selectedDetail, setSelectedDetail] = useState<string | null>(null);
+  const [orientationOverride, setOrientationOverride] = useState<
+    "TD" | "LR" | null
+  >(null);
   const diagramWrapRef = useRef<HTMLDivElement>(null);
   const detailEntries = block.details ? Object.entries(block.details) : [];
 
-  const fenced = `\`\`\`mermaid\n${block.mermaid}\n\`\`\``;
+  useEffect(() => {
+    setOrientationOverride(null);
+  }, [block.mermaid]);
+
+  const sourceDirection = useMemo(
+    () => getFlowchartDirection(block.mermaid),
+    [block.mermaid],
+  );
+  const isFlowchart = sourceDirection !== null;
+  const sourceIsHorizontal =
+    sourceDirection === "LR" || sourceDirection === "RL";
+  const autoReflowed = useMemo(
+    () => shouldAutoReflowFlowchartToVertical(block.mermaid),
+    [block.mermaid],
+  );
+
+  const effectiveOrientation: "TD" | "LR" | null = !isFlowchart
+    ? null
+    : (orientationOverride ??
+      (autoReflowed ? "TD" : sourceIsHorizontal ? "LR" : "TD"));
+
+  const effectiveMermaid = useMemo(() => {
+    if (!isFlowchart || !effectiveOrientation) return block.mermaid;
+    if (
+      (effectiveOrientation === "LR" && sourceIsHorizontal) ||
+      (effectiveOrientation === "TD" && !sourceIsHorizontal)
+    ) {
+      return block.mermaid;
+    }
+    return setFlowchartDirection(block.mermaid, effectiveOrientation);
+  }, [block.mermaid, effectiveOrientation, isFlowchart, sourceIsHorizontal]);
+
+  const fenced = `\`\`\`mermaid\n${effectiveMermaid}\n\`\`\``;
+
+  const orientationButtonTitle =
+    effectiveOrientation === "TD"
+      ? autoReflowed && orientationOverride === null
+        ? "Auto-switched to vertical for readability — click for horizontal (LR)"
+        : "Switch to horizontal layout (LR)"
+      : "Switch to vertical layout (TD)";
+
+  function toggleOrientation() {
+    if (!effectiveOrientation) return;
+    setOrientationOverride(effectiveOrientation === "TD" ? "LR" : "TD");
+  }
 
   async function handleCopyPng() {
     const res = await copySvgAsPng(diagramWrapRef.current, `${block.id}.png`);
@@ -71,6 +123,18 @@ export function DiagramBlock({
             onClick={() => setZoom(1)}
           >
             Reset
+          </Button>
+        )}
+        {isFlowchart && effectiveOrientation && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-1.5 font-mono text-[11px] text-muted-foreground hover:text-foreground"
+            aria-label={orientationButtonTitle}
+            onClick={toggleOrientation}
+          >
+            {effectiveOrientation === "TD" ? "↕ TD" : "↔ LR"}
           </Button>
         )}
         <Button
@@ -123,7 +187,7 @@ export function DiagramBlock({
           {DiagramRenderer ? (
             <DiagramRenderer
               blockId={block.id}
-              source={block.mermaid}
+              source={effectiveMermaid}
               themeId={themeId}
               themeVars={themeVars}
             />
@@ -171,22 +235,36 @@ export function DiagramBlock({
         caption={block.caption}
         themeVars={themeVars}
         toolbarExtra={
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-            onClick={handleCopyPng}
-          >
-            PNG
-          </Button>
+          <>
+            {isFlowchart && effectiveOrientation && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 font-mono text-xs text-muted-foreground hover:text-foreground"
+                aria-label={orientationButtonTitle}
+                onClick={toggleOrientation}
+              >
+                {effectiveOrientation === "TD" ? "↕ TD" : "↔ LR"}
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+              onClick={handleCopyPng}
+            >
+              PNG
+            </Button>
+          </>
         }
       >
         <div className="w-[92vw] max-w-[92vw] rounded-xl border border-border/60 bg-card p-6 shadow-lg">
           {DiagramRenderer ? (
             <DiagramRenderer
               blockId={`${block.id}_fullscreen`}
-              source={block.mermaid}
+              source={effectiveMermaid}
               themeId={themeId}
               themeVars={themeVars}
             />

@@ -194,7 +194,12 @@ export const ChartBlockSchema = z.object({
 export const DiagramBlockSchema = z.object({
   ...BaseBlockFields,
   type: z.literal("diagram"),
-  mermaid: z.string().min(1),
+  mermaid: z
+    .string()
+    .min(1)
+    .describe(
+      "Mermaid diagram source. Default to `flowchart TD` (top-down) for >4 nodes or multi-stage pipelines so diagrams stay readable in the side panel; only use `LR` for <=4 short nodes. Use `<br/>` to wrap long labels and stack subgraphs vertically.",
+    ),
   caption: z.string().max(400).optional(),
   details: z.record(z.string(), z.string()).optional(),
 });
