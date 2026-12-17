@@ -7,7 +7,7 @@ Design the CLI and HTTP/MCP API as if they were built for human engineers before
 - **Every capability must be exposed through both the CLI and HTTP API.** UI-only features should be the exception, not the default.
 - **Surgical reads and writes.** Agents and scripts must be able to read, query, filter, and mutate any individual resource (a single block, task, note, layout, edit list, revision, or preference) without reading or rewriting the entire Scratchpad document.
 - **Consistent `<noun> <verb>` grammar** (inspired by Superlogical's Rex CLI):
-  - `session`, `block`, `task`, `note`, `layout`, `edits`, `history`, `prefs`, `serve`, `mcp`.
+  - `session`, `block`, `slide`, `task`, `note`, `layout`, `edits`, `history`, `prefs`, `export`, `serve`, `mcp` (plus top-level `set`).
   - Provide `--help` / `-h` at every level (root, noun, verb) with clear usage lines.
 - **Composable flags on every command:**
   - `-s, --session <id>` (defaults to `$SCRATCHPAD_SESSION` or `"default"`).

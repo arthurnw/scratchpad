@@ -24,24 +24,25 @@ Scratchpad is a persistent interactive workspace decoupled from chat scrollback.
   - **Visual or content design options to compare** → `variants`.
   - **Work items / plans** → canonical `tasks[]` projected into `checklist`, `board`, or `timeline` (don't render two projections of the same `tasks[]` back-to-back on the same tab).
   - **KPIs** → `metrics`; **flows** → `diagram` (Mermaid — default to `flowchart TD` for >4 nodes or multi-stage pipelines; only use `LR` for ≤4 short nodes; wrap long node labels with `<br/>` and stack subgraphs vertically); **comparisons** → `table`; **trends** → `chart`; **verification** → `acceptance`; **multi-file review** → `code_tour`; **guided tours / reviews / presentation decks** → `slideshow` (each slide has `title`, optional `note`, and embedded `blocks[]`); **before/after visuals** → `compare`; **interactive mockups** → `html`.
-  - Keep `markdown` blocks short (1–4 lines or tight callouts); use `layout` for CSS grid arrangement rather than hiding substantive prose outside addressable blocks (so annotations anchor to blocks), and give a 1–2 sentence verdict in chat without restating the canvas.
+  - Keep `markdown` blocks short (1–4 lines or tight callouts; set `frameless: true` for borderless prose); use `layout` (or per-block `width: "full" | "half"` and `column: "left" | "right"`) for grid arrangement rather than hiding substantive prose outside addressable blocks (so annotations anchor to blocks), and give a 1–2 sentence verdict in chat without restating the canvas.
 - **Sub-tabs (`pages`)**: once the canvas grows beyond ~5–6 blocks (~2–3 screens) or mixes distinct artifacts (e.g. a plan + a UI mockup), organize it into sub-tabs via `pages: [{ id, title, layout?, blockIds }]` or `pageId` on `scratchpad_upsert_block`.
 
 ## When to use which tool
 
 - **Create/replace the canvas**: `scratchpad_set({ title?, subtitle?, layout?, tasks?, blocks })`
-  - **Prefer passing `layout`** (sanitized HTML/CSS with `<block id="..." />` slots) for compact, readable multi-column canvases instead of a flat stack of bordered cards.
+  - **Prefer passing `layout`** (sanitized HTML/CSS with `<block id="..." />` slots) or per-block `width` / `column` for compact, readable multi-column canvases instead of a flat stack of bordered cards.
   - Keep **stable `id`s** on blocks, tasks, and options so user annotations and replies survive updates.
-- **Incremental block updates**: `scratchpad_upsert_block({ block, ... })` — update one block without rewriting `layout` or sibling blocks.
+- **Incremental block updates**: `scratchpad_upsert_block({ block, ... })`, `scratchpad_remove_block({ blockId })`, and `scratchpad_checklist_status({ blockId, itemId, status })` — mutate a single block or checklist item without rewriting `layout` or sibling blocks.
 - **Canonical tasks** (shared across `checklist`, `board`, and `timeline` blocks with `source: "tasks"`):
   - Always use `scratchpad_task_list`, `scratchpad_task_add`, `scratchpad_task_update`, and `scratchpad_task_remove` for single-task reads/writes instead of rewriting whole checklist/board blocks.
 - **Comments & feedback**:
   - Call `scratchpad_read` when notified of unread annotations or manual user edits.
   - Use `scratchpad_comment` to start a thread on a block or on `__canvas__` (whole document).
-  - Use `scratchpad_resolve_annotation({ annotationIds, resolved: true, reply })` — `reply` nests directly inside the comment thread.
+  - Use `scratchpad_reply({ annotationId, body, resolve? })` to reply in-thread, or `scratchpad_resolve_annotation({ annotationIds, resolved: true, reply? })` to resolve one or more threads.
+- **Sessions**: `scratchpad_session_list` and `scratchpad_session_access` inspect and manage sessions and agent access levels.
 
 ## CLI parity
 
 Every capability is also exposed via the `scratchpad` CLI (`scratchpad --help`, `scratchpad <noun> --help`):
-- `session`, `block` (`ls|get|set|pick|rm`), `task`, `note`, `layout`, `edits`, `history`, `prefs`, `export`, `serve`, `mcp`.
+- `session`, `set`, `block` (`ls|get|set|check|pick|reorder|rm`), `slide` (`ls|get|add|update|reorder|rm`), `task`, `note`, `layout`, `edits`, `history`, `prefs`, `export`, `serve`, `mcp`.
 - Supports `-s/--session`, `--json`, `-q/--quiet` (IDs only for piping), and `--file <path|->` (stdin).
