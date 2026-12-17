@@ -16,7 +16,7 @@
     "security:check": "node scripts/security-check.mjs"
   },
   "allowScripts": {
-    "better-sqlite3@12.11.1": true,
+    "better-sqlite3@13.2.0": true,
     "esbuild@0.25.12": true,
     "fsevents@2.3.3": true
   }
