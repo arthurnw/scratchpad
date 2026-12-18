@@ -19,6 +19,7 @@ import {
   buildPortableSnapshot,
   findBlockById,
   formatAnchorLabel,
+  formatPendingUserUpdatesNotice,
   renderExportHtml,
   slugifyFilename,
   summarizeDocumentForAgent,
@@ -727,7 +728,11 @@ try {
         .parse(JSON.parse(raw));
       const doc = ctx.store.setDoc(sessionId, payload);
       if (asJson) printJson(doc);
-      else console.log(`Updated "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} blocks, ${doc.tasks.length} tasks).`);
+      else {
+        console.log(`Updated "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} blocks, ${doc.tasks.length} tasks).`);
+        const notice = formatPendingUserUpdatesNotice(doc);
+        if (notice) console.log(`\n${notice}`);
+      }
       break;
     }
 

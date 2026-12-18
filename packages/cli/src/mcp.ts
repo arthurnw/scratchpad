@@ -168,7 +168,6 @@ export async function runMcpServer(opts?: {
       const sid = args.sessionId ?? defaultSession;
       const denied = checkOrDeny(sid, "write");
       if (denied) return denied;
-      const existingBeforeSet = ctx.store.get(sid);
       const doc = ctx.store.setDoc(sid, args);
       ctx.publish({ threadId: sid, revision: doc.revision, source: "agent", autoOpen: true });
       const baseText = `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)). View at ${sessionUrl(sid)}\n${formatCompactOutline(doc)}`;
@@ -176,7 +175,7 @@ export async function runMcpServer(opts?: {
         content: [
           {
             type: "text",
-            text: withPendingNotice(baseText, existingBeforeSet),
+            text: withPendingNotice(baseText, doc),
           },
         ],
       };

@@ -1228,4 +1228,216 @@ describe("ScratchpadStore", () => {
     assert.equal(exportedImg.type, "image");
     assert.equal(exportedImg.src, "data:image/png;base64,arch-v2.png");
   });
+
+  it("preserves manual user task edits across bulk setDoc rewrites and clears only on explicit surgical agent updates", () => {
+    const store = createStore();
+    store.setDoc("thr_preserve_tasks", {
+      title: "Software Factory",
+      tasks: [
+        { id: "sync-devin-blueprint", title: "Sync Devin blueprint", status: "todo" },
+        { id: "push-ecr", title: "Push ECR image", status: "todo" },
+        { id: "drop-me", title: "Obsolete step", status: "todo" },
+      ],
+      blocks: [
+        { id: "next-steps", type: "checklist", title: "Next Steps", source: "tasks", items: [] },
+      ],
+    });
+
+    // User clicks sync-devin-blueprint twice (todo -> in_progress -> done)
+    store.updateTask("thr_preserve_tasks", "sync-devin-blueprint", { status: "in_progress" }, false);
+    store.updateTask("thr_preserve_tasks", "sync-devin-blueprint", { status: "done" }, false);
+    // User clicks push-ecr once (todo -> in_progress)
+    store.updateTask("thr_preserve_tasks", "push-ecr", { status: "in_progress" }, false);
+    // User adds a manual task and removes an obsolete task
+    const added = store.addTask("thr_preserve_tasks", { id: "user-task", title: "Verify prod logs" }, false);
+    assert.equal(added.task.id, "user-task");
+    store.removeTask("thr_preserve_tasks", "drop-me", false);
+
+    // Agent calls bulk setDoc with stale statuses and without knowing about user-task/drop-me
+    const afterSet1 = store.setDoc("thr_preserve_tasks", {
+      title: "Software Factory",
+      subtitle: "ECR live",
+      tasks: [
+        { id: "sync-devin-blueprint", title: "Sync Devin blueprint", status: "todo" },
+        { id: "push-ecr", title: "Push ECR image", status: "done" },
+        { id: "drop-me", title: "Obsolete step", status: "todo" },
+      ],
+      blocks: [
+        { id: "next-steps", type: "checklist", title: "Next Steps", source: "tasks", items: [] },
+      ],
+    });
+
+    const byId1 = new Map(afterSet1.tasks.map((t) => [t.id, t]));
+    assert.equal(byId1.get("sync-devin-blueprint")?.status, "done");
+    assert.equal(byId1.get("push-ecr")?.status, "done");
+    assert.equal(byId1.get("user-task")?.title, "Verify prod logs");
+    assert.equal(byId1.has("drop-me"), false);
+    // setDoc must not wipe unread pendingEdits or userMutatedSinceAgentRead
+    assert.equal(afterSet1.userMutatedSinceAgentRead, true);
+    assert.ok(afterSet1.pendingEdits.length > 0);
+
+    // Even after agent reads (clearing pendingEdits), another stale setDoc still keeps user's done status
+    store.markAgentRead("thr_preserve_tasks");
+    const afterSet2 = store.setDoc("thr_preserve_tasks", {
+      title: "Software Factory",
+      subtitle: "All 7 PRs merged",
+      tasks: [
+        { id: "sync-devin-blueprint", title: "Sync Devin blueprint", status: "todo" },
+        { id: "push-ecr", title: "Push ECR image", status: "done" },
+      ],
+      blocks: [
+        { id: "next-steps", type: "checklist", title: "Next Steps", source: "tasks", items: [] },
+      ],
+    });
+    const byId2 = new Map(afterSet2.tasks.map((t) => [t.id, t]));
+    assert.equal(byId2.get("sync-devin-blueprint")?.status, "done");
+    assert.equal(byId2.get("user-task")?.title, "Verify prod logs");
+
+    // Explicit surgical agent update CAN intentionally reopen a task
+    const reopened = store.updateTask(
+      "thr_preserve_tasks",
+      "sync-devin-blueprint",
+      { status: "todo" },
+      true,
+    );
+    assert.equal(
+      reopened.tasks.find((t) => t.id === "sync-devin-blueprint")?.status,
+      "todo",
+    );
+  });
+
+  it("preserves manual user edits across all interactive block types on setDoc and upsertBlock", () => {
+    const store = createStore();
+    const initialBlocks = [
+      {
+        id: "chk",
+        type: "checklist" as const,
+        title: "Inline",
+        items: [
+          { id: "c1", title: "Step 1", status: "todo" as const },
+          { id: "c2", title: "Step 2", status: "todo" as const },
+        ],
+      },
+      {
+        id: "ch",
+        type: "choices" as const,
+        title: "Decisions",
+        questions: [
+          {
+            id: "q1",
+            question: "Which DB?",
+            allowOther: true,
+            options: [
+              { id: "pg", label: "Postgres" },
+              { id: "sqlite", label: "SQLite" },
+            ],
+            selectedIds: [],
+          },
+        ],
+      },
+      {
+        id: "dec",
+        type: "decision" as const,
+        title: "Tradeoffs",
+        criteria: [{ id: "speed", label: "Speed", weight: 5 }],
+        options: [{ id: "a", name: "Option A", scores: { speed: 9 } }],
+      },
+      {
+        id: "var",
+        type: "variants" as const,
+        title: "Layouts",
+        options: [{ id: "v1", label: "Compact" }],
+      },
+      {
+        id: "inp",
+        type: "inputs" as const,
+        title: "Params",
+        fields: [{ id: "limit", type: "slider" as const, label: "Limit", min: 1, max: 100, defaultValue: 10 }],
+      },
+      {
+        id: "acc",
+        type: "acceptance" as const,
+        title: "Checks",
+        items: [{ id: "a1", criterion: "Tests pass", status: "pending" as const }],
+      },
+      {
+        id: "widget",
+        type: "html" as const,
+        title: "Widget",
+        html: "<div>hi</div>",
+      },
+      {
+        id: "note",
+        type: "markdown" as const,
+        title: "Notes",
+        content: "Original prose",
+      },
+      {
+        id: "tbl",
+        type: "table" as const,
+        title: "Data",
+        columns: [{ key: "k", label: "Key" }],
+        rows: [{ k: "old" }],
+      },
+    ];
+
+    store.setDoc("thr_preserve_blocks", {
+      title: "Canvas",
+      layout: "<main><block id=\"note\" /></main>",
+      blocks: initialBlocks,
+    });
+
+    // User edits every block + layout
+    store.toggleChecklistItem("thr_preserve_blocks", "chk", "c1", "done", false);
+    store.updateChoice("thr_preserve_blocks", "ch", "q1", { selectedIds: ["pg"], otherText: "with pgvector" });
+    store.updateDecision("thr_preserve_blocks", "dec", { weights: { speed: 9 }, selectedOptionId: "a" });
+    store.selectVariant("thr_preserve_blocks", "var", "v1");
+    store.updateInputs("thr_preserve_blocks", "inp", { limit: 42 });
+    store.updateAcceptanceStatus("thr_preserve_blocks", "acc", "a1", "passed");
+    store.updateHtmlState("thr_preserve_blocks", "widget", { tab: "chart" });
+    store.updateMarkdownBlock("thr_preserve_blocks", "note", "User edited prose");
+    store.updateTableCell("thr_preserve_blocks", "tbl", 0, "k", "new");
+    store.updateLayout("thr_preserve_blocks", "<main><h1>Custom</h1><block id=\"note\" /></main>");
+
+    // Agent calls upsertBlock with stale checklist block
+    const afterUpsert = store.upsertBlock("thr_preserve_blocks", {
+      block: initialBlocks[0],
+    });
+    const chkAfterUpsert = afterUpsert.blocks.find((b) => b.id === "chk");
+    assert.equal(chkAfterUpsert?.type, "checklist");
+    if (chkAfterUpsert?.type === "checklist") {
+      assert.equal(chkAfterUpsert.items[0].status, "done");
+    }
+
+    // Agent calls full setDoc with all stale blocks and stale layout
+    const afterSet = store.setDoc("thr_preserve_blocks", {
+      title: "Canvas",
+      layout: "<main><block id=\"note\" /></main>",
+      blocks: initialBlocks,
+    });
+
+    assert.equal(afterSet.layout, "<main><h1>Custom</h1><block id=\"note\" /></main>");
+    const getBlock = (id: string) => afterSet.blocks.find((b) => b.id === id);
+
+    const chk = getBlock("chk");
+    assert.equal(chk?.type === "checklist" && chk.items[0].status, "done");
+    const ch = getBlock("ch");
+    assert.deepEqual(ch?.type === "choices" && ch.questions[0].selectedIds, ["pg"]);
+    assert.equal(ch?.type === "choices" && ch.questions[0].otherText, "with pgvector");
+    const dec = getBlock("dec");
+    assert.equal(dec?.type === "decision" && dec.selectedOptionId, "a");
+    assert.equal(dec?.type === "decision" && dec.criteria[0].weight, 9);
+    const vr = getBlock("var");
+    assert.equal(vr?.type === "variants" && vr.selectedId, "v1");
+    const inp = getBlock("inp");
+    assert.equal(inp?.type === "inputs" && inp.values?.limit, 42);
+    const acc = getBlock("acc");
+    assert.equal(acc?.type === "acceptance" && acc.items[0].status, "passed");
+    const widget = getBlock("widget");
+    assert.deepEqual(widget?.type === "html" && widget.state, { tab: "chart" });
+    const note = getBlock("note");
+    assert.equal(note?.type === "markdown" && note.content, "User edited prose");
+    const tbl = getBlock("tbl");
+    assert.equal(tbl?.type === "table" && tbl.rows[0].k, "new");
+  });
 });

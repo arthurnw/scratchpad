@@ -739,6 +739,7 @@ export const ScratchpadDocumentSchema = z.object({
   blocks: z.array(ScratchpadBlockSchema).max(100),
   annotations: z.array(ScratchpadAnnotationSchema).max(500),
   pendingEdits: z.array(ScratchpadPendingEditSchema).max(200).default([]),
+  userEditedFields: z.record(z.string(), z.string()).optional(),
   revision: z.number().int().min(1),
   updatedAt: z.string(),
   lastAgentReadRevision: z.number().int().min(0).default(0),
