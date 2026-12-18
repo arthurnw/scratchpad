@@ -12,6 +12,7 @@ import {
 import {
   formatAnnotationsForChat,
   formatCompactOutline,
+  formatPendingUserUpdatesNotice,
   formatTextDiffSnippet,
   getPageOpenActionCounts,
   summarizeDocumentForAgent,
@@ -79,7 +80,7 @@ describe("ScratchpadStore", () => {
     assert.ok(hint?.includes("1 unresolved user annotation"));
     assert.ok(hint?.includes("1 manual user edit"));
 
-    // Agent upserts a new block — existing annotation is preserved
+    // Agent upserts a new block — existing annotation and unread user mutation flag are preserved
     const doc4 = store.upsertBlock("thr_1", {
       block: {
         id: "metrics",
@@ -90,7 +91,13 @@ describe("ScratchpadStore", () => {
     });
     assert.equal(doc4.blocks[0].id, "metrics");
     assert.equal(doc4.annotations.length, 1);
-    assert.equal(doc4.userMutatedSinceAgentRead, false);
+    assert.equal(doc4.userMutatedSinceAgentRead, true);
+    assert.equal(doc4.pendingEdits.length, 1);
+    assert.ok(formatCompactOutline(doc4).includes("1 pending edit"));
+    const pendingNotice = formatPendingUserUpdatesNotice(doc4);
+    assert.ok(pendingNotice?.includes("1 manual user edit"));
+    assert.ok(pendingNotice?.includes("Add key rotation"));
+    assert.ok(pendingNotice?.includes("Use short-lived tokens + refresh rotation."));
 
     // Agent reads & formats
     const summary = summarizeDocumentForAgent(doc4);

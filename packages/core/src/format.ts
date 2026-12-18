@@ -72,6 +72,7 @@ export function formatCompactOutline(doc: ScratchpadDocument): string {
     }
   });
   const totalOpenNotes = doc.annotations.filter((a) => !a.resolved).length;
+  const totalPendingEdits = (doc.pendingEdits ?? []).length;
 
   const headerParts = [
     `rev ${doc.revision}`,
@@ -91,6 +92,11 @@ export function formatCompactOutline(doc: ScratchpadDocument): string {
   if (totalOpenNotes > 0) {
     headerParts.push(
       `${totalOpenNotes} open note${totalOpenNotes === 1 ? "" : "s"}`,
+    );
+  }
+  if (totalPendingEdits > 0) {
+    headerParts.push(
+      `${totalPendingEdits} pending edit${totalPendingEdits === 1 ? "" : "s"}`,
     );
   }
 
@@ -508,4 +514,76 @@ export function summarizeDocumentForAgent(doc: ScratchpadDocument): string {
   }
 
   return out.join("\n");
+}
+
+/**
+ * Formats a concise notice of unread user edits and unresolved user annotations
+ * for ambient hints and non-read tool responses. Returns null when nothing is pending.
+ */
+export function formatPendingUserUpdatesNotice(
+  doc: ScratchpadDocument,
+  options?: { maxEdits?: number; maxAnnotations?: number },
+): string | null {
+  const unresolvedUser = doc.annotations.filter(
+    (a) => !a.resolved && a.author === "user",
+  );
+  const pendingEdits = doc.pendingEdits ?? [];
+  const hasUserEdits = doc.userMutatedSinceAgentRead || pendingEdits.length > 0;
+  if (!hasUserEdits && unresolvedUser.length === 0) return null;
+
+  const parts: string[] = [];
+  if (pendingEdits.length > 0) {
+    parts.push(
+      `${pendingEdits.length} manual user edit${pendingEdits.length === 1 ? "" : "s"}`,
+    );
+  } else if (doc.userMutatedSinceAgentRead) {
+    parts.push("user edits since your last read");
+  }
+  if (unresolvedUser.length > 0) {
+    parts.push(
+      `${unresolvedUser.length} unresolved user annotation${unresolvedUser.length === 1 ? "" : "s"}`,
+    );
+  }
+
+  const actionHint =
+    unresolvedUser.length > 0
+      ? "Call scratchpad_read to inspect them, reply in-thread with scratchpad_reply, and resolve addressed notes."
+      : "Call scratchpad_read to inspect them.";
+
+  const lines: string[] = [
+    `Scratchpad ${JSON.stringify(doc.title)} has ${parts.join(" and ")}. ${actionHint}`,
+  ];
+
+  const maxEdits = options?.maxEdits ?? 5;
+  if (pendingEdits.length > 0) {
+    const shown = pendingEdits.slice(0, maxEdits);
+    for (const edit of shown) {
+      const diff =
+        edit.before !== undefined && edit.after !== undefined
+          ? formatTextDiffSnippet(edit.before, edit.after, 120)
+          : "";
+      lines.push(`- [${edit.target}] ${edit.summary}${diff}`);
+    }
+    if (pendingEdits.length > shown.length) {
+      lines.push(`- …and ${pendingEdits.length - shown.length} more edit(s)`);
+    }
+  }
+
+  const maxAnnotations = options?.maxAnnotations ?? 3;
+  if (unresolvedUser.length > 0) {
+    const blocksById = new Map(doc.blocks.map((b) => [b.id, b]));
+    const shown = unresolvedUser.slice(0, maxAnnotations);
+    for (const a of shown) {
+      const target = blockLabel(blocksById.get(a.blockId), a.blockId);
+      const body = a.body.length > 140 ? `${a.body.slice(0, 140)}…` : a.body;
+      lines.push(`- Note (${a.id}) [${target}]: ${body}`);
+    }
+    if (unresolvedUser.length > shown.length) {
+      lines.push(
+        `- …and ${unresolvedUser.length - shown.length} more unresolved note(s)`,
+      );
+    }
+  }
+
+  return lines.join("\n");
 }

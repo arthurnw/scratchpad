@@ -11,7 +11,9 @@ import {
   TaskPrioritySchema,
   ToneSchema,
   formatCompactOutline,
+  formatPendingUserUpdatesNotice,
   summarizeDocumentForAgent,
+  type ScratchpadDocument,
   type SessionAccessMode,
   type SessionGrantAccess,
 } from "@arthurnw/scratchpad-core";
@@ -140,6 +142,15 @@ export async function runMcpServer(opts?: {
     instructions ? { instructions } : undefined,
   );
 
+  const withPendingNotice = (
+    text: string,
+    doc: ScratchpadDocument | null,
+  ): string => {
+    if (!doc) return text;
+    const notice = formatPendingUserUpdatesNotice(doc);
+    return notice ? `${text}\n\n${notice}` : text;
+  };
+
   server.tool(
     "scratchpad_set",
     "Create or replace the Scratchpad document with an optional HTML/CSS layout (<block id='...' /> slots), optional sub-tab pages, and strongly-typed interactive blocks (use `choices` for open decisions/questions with options, `decision` for weighted scoring matrices, `checklist`/`board`/`timeline` for tasks).",
@@ -157,13 +168,15 @@ export async function runMcpServer(opts?: {
       const sid = args.sessionId ?? defaultSession;
       const denied = checkOrDeny(sid, "write");
       if (denied) return denied;
+      const existingBeforeSet = ctx.store.get(sid);
       const doc = ctx.store.setDoc(sid, args);
       ctx.publish({ threadId: sid, revision: doc.revision, source: "agent", autoOpen: true });
+      const baseText = `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)). View at ${sessionUrl(sid)}\n${formatCompactOutline(doc)}`;
       return {
         content: [
           {
             type: "text",
-            text: `Updated scratchpad "${doc.title}" (rev ${doc.revision}, ${doc.blocks.length} block(s)). View at ${sessionUrl(sid)}\n${formatCompactOutline(doc)}`,
+            text: withPendingNotice(baseText, existingBeforeSet),
           },
         ],
       };
@@ -193,7 +206,10 @@ export async function runMcpServer(opts?: {
         content: [
           {
             type: "text",
-            text: `Upserted ${args.block.type} block "${args.block.id}" (rev ${doc.revision}). View at ${sessionUrl(sid)}\n${formatCompactOutline(doc)}`,
+            text: withPendingNotice(
+              `Upserted ${args.block.type} block "${args.block.id}" (rev ${doc.revision}). View at ${sessionUrl(sid)}\n${formatCompactOutline(doc)}`,
+              doc,
+            ),
           },
         ],
       };
@@ -220,7 +236,10 @@ export async function runMcpServer(opts?: {
         content: [
           {
             type: "text",
-            text: `Removed block "${args.blockId}" (rev ${doc.revision}).\n${formatCompactOutline(doc)}`,
+            text: withPendingNotice(
+              `Removed block "${args.blockId}" (rev ${doc.revision}).\n${formatCompactOutline(doc)}`,
+              doc,
+            ),
           },
         ],
       };
@@ -238,8 +257,8 @@ export async function runMcpServer(opts?: {
       const sid = args.sessionId ?? defaultSession;
       const denied = checkOrDeny(sid, "read");
       if (denied) return denied;
-      const doc = ctx.store.markAgentRead(sid);
-      if (!doc) {
+      const docBeforeClear = ctx.store.get(sid);
+      if (!docBeforeClear) {
         return {
           content: [
             {
@@ -249,13 +268,14 @@ export async function runMcpServer(opts?: {
           ],
         };
       }
-      const summary = summarizeDocumentForAgent(doc);
+      const summary = summarizeDocumentForAgent(docBeforeClear);
+      ctx.store.markAgentRead(sid);
       return {
         content: [
           {
             type: "text",
             text: args.includeRawJson
-              ? `${summary}\n\n\`\`\`json\n${JSON.stringify(doc, null, 2)}\n\`\`\``
+              ? `${summary}\n\n\`\`\`json\n${JSON.stringify(docBeforeClear, null, 2)}\n\`\`\``
               : summary,
           },
         ],
@@ -286,7 +306,13 @@ export async function runMcpServer(opts?: {
       const added = doc.annotations[doc.annotations.length - 1];
       return {
         content: [
-          { type: "text", text: `Added comment ${added.id} on ${args.blockId}.` },
+          {
+            type: "text",
+            text: withPendingNotice(
+              `Added comment ${added.id} on ${args.blockId}.`,
+              doc,
+            ),
+          },
         ],
       };
     },
@@ -317,7 +343,10 @@ export async function runMcpServer(opts?: {
           content: [
             {
               type: "text",
-              text: `Replied to ${args.annotationId}${args.resolve ? " and resolved it" : ""} (rev ${doc.revision}).`,
+              text: withPendingNotice(
+                `Replied to ${args.annotationId}${args.resolve ? " and resolved it" : ""} (rev ${doc.revision}).`,
+                doc,
+              ),
             },
           ],
         };
@@ -364,7 +393,10 @@ export async function runMcpServer(opts?: {
         content: [
           {
             type: "text",
-            text: `Updated ${args.annotationIds.length} annotation(s).`,
+            text: withPendingNotice(
+              `Updated ${args.annotationIds.length} annotation(s).`,
+              doc ?? ctx.store.get(sid),
+            ),
           },
         ],
       };
@@ -396,7 +428,10 @@ export async function runMcpServer(opts?: {
         content: [
           {
             type: "text",
-            text: `Updated checklist item "${args.blockId}/${args.itemId}" to [${args.status}] (rev ${doc.revision}).`,
+            text: withPendingNotice(
+              `Updated checklist item "${args.blockId}/${args.itemId}" to [${args.status}] (rev ${doc.revision}).`,
+              doc,
+            ),
           },
         ],
       };
@@ -424,8 +459,16 @@ export async function runMcpServer(opts?: {
         priority: args.priority,
         search: args.search,
       });
+      const currentDoc = ctx.store.get(sid);
       if (tasks.length === 0) {
-        return { content: [{ type: "text", text: "No matching tasks." }] };
+        return {
+          content: [
+            {
+              type: "text",
+              text: withPendingNotice("No matching tasks.", currentDoc),
+            },
+          ],
+        };
       }
       const lines = tasks.map((t) => {
         const meta = [
@@ -437,7 +480,14 @@ export async function runMcpServer(opts?: {
           .join(" ");
         return `- [${t.status}] (${t.id}) ${t.title}${meta ? ` [${meta}]` : ""}${t.detail ? ` — ${t.detail}` : ""}`;
       });
-      return { content: [{ type: "text", text: lines.join("\n") }] };
+      return {
+        content: [
+          {
+            type: "text",
+            text: withPendingNotice(lines.join("\n"), currentDoc),
+          },
+        ],
+      };
     },
   );
 
@@ -467,7 +517,10 @@ export async function runMcpServer(opts?: {
         content: [
           {
             type: "text",
-            text: `Added task (${task.id}) [${task.status}] "${task.title}".`,
+            text: withPendingNotice(
+              `Added task (${task.id}) [${task.status}] "${task.title}".`,
+              doc,
+            ),
           },
         ],
       };
@@ -500,7 +553,10 @@ export async function runMcpServer(opts?: {
         content: [
           {
             type: "text",
-            text: `Updated task (${args.taskId}) (rev ${doc.revision}).`,
+            text: withPendingNotice(
+              `Updated task (${args.taskId}) (rev ${doc.revision}).`,
+              doc,
+            ),
           },
         ],
       };
@@ -522,7 +578,10 @@ export async function runMcpServer(opts?: {
       ctx.publish({ threadId: sid, revision: doc.revision, source: "agent" });
       return {
         content: [
-          { type: "text", text: `Removed task (${args.taskId}).` },
+          {
+            type: "text",
+            text: withPendingNotice(`Removed task (${args.taskId}).`, doc),
+          },
         ],
       };
     },

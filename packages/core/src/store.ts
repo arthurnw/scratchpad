@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
-import { formatChoicePicks } from "./format.ts";
+import {
+  formatChoicePicks,
+  formatPendingUserUpdatesNotice,
+} from "./format.ts";
 import {
   ScratchpadDocumentSchema,
   SessionAccessModeSchema,
@@ -1092,7 +1095,9 @@ export class ScratchpadStore {
       lastAgentReadRevision: byAgent
         ? revision
         : (existing?.lastAgentReadRevision ?? 0),
-      userMutatedSinceAgentRead: !byAgent,
+      userMutatedSinceAgentRead: byAgent
+        ? (existing?.userMutatedSinceAgentRead ?? false)
+        : true,
     });
   }
 
@@ -1130,7 +1135,7 @@ export class ScratchpadStore {
         ? revision
         : existing.lastAgentReadRevision,
       userMutatedSinceAgentRead: byAgent
-        ? false
+        ? existing.userMutatedSinceAgentRead
         : true,
     });
   }
@@ -1207,7 +1212,9 @@ export class ScratchpadStore {
       revision,
       updatedAt: new Date().toISOString(),
       lastAgentReadRevision: byAgent ? revision : existing.lastAgentReadRevision,
-      userMutatedSinceAgentRead: byAgent ? false : true,
+      userMutatedSinceAgentRead: byAgent
+        ? existing.userMutatedSinceAgentRead
+        : true,
     });
   }
 
@@ -1987,7 +1994,9 @@ export class ScratchpadStore {
       revision,
       updatedAt: new Date().toISOString(),
       lastAgentReadRevision: byAgent ? revision : existing.lastAgentReadRevision,
-      userMutatedSinceAgentRead: !byAgent,
+      userMutatedSinceAgentRead: byAgent
+        ? existing.userMutatedSinceAgentRead
+        : true,
     });
   }
 
@@ -2057,7 +2066,9 @@ export class ScratchpadStore {
       revision,
       updatedAt: new Date().toISOString(),
       lastAgentReadRevision: byAgent ? revision : existing.lastAgentReadRevision,
-      userMutatedSinceAgentRead: !byAgent,
+      userMutatedSinceAgentRead: byAgent
+        ? existing.userMutatedSinceAgentRead
+        : true,
     });
   }
 
@@ -2113,7 +2124,9 @@ export class ScratchpadStore {
       revision,
       updatedAt: new Date().toISOString(),
       lastAgentReadRevision: byAgent ? revision : existing.lastAgentReadRevision,
-      userMutatedSinceAgentRead: !byAgent,
+      userMutatedSinceAgentRead: byAgent
+        ? existing.userMutatedSinceAgentRead
+        : true,
     });
   }
 
@@ -2169,7 +2182,9 @@ export class ScratchpadStore {
       revision,
       updatedAt: new Date().toISOString(),
       lastAgentReadRevision: byAgent ? revision : existing.lastAgentReadRevision,
-      userMutatedSinceAgentRead: !byAgent,
+      userMutatedSinceAgentRead: byAgent
+        ? existing.userMutatedSinceAgentRead
+        : true,
     });
   }
 
@@ -2823,33 +2838,9 @@ export class ScratchpadStore {
 
     const doc = this.get(threadId);
     if (doc) {
-      const unresolvedUser = doc.annotations.filter(
-        (a) => !a.resolved && a.author === "user",
-      ).length;
-      const pendingEditCount = (doc.pendingEdits ?? []).length;
-      const hasUserEdits =
-        doc.userMutatedSinceAgentRead || pendingEditCount > 0;
-      if (unresolvedUser > 0 || hasUserEdits) {
-        const parts: string[] = [];
-        if (pendingEditCount > 0) {
-          parts.push(
-            `${pendingEditCount} manual user edit${pendingEditCount === 1 ? "" : "s"}`,
-          );
-        } else if (doc.userMutatedSinceAgentRead) {
-          parts.push("user edits since your last read");
-        }
-        if (unresolvedUser > 0) {
-          parts.push(
-            `${unresolvedUser} unresolved user annotation${unresolvedUser === 1 ? "" : "s"}`,
-          );
-        }
-        const actionHint =
-          unresolvedUser > 0
-            ? "Call scratchpad_read to inspect them, reply in-thread with scratchpad_reply, and resolve addressed notes."
-            : "Call scratchpad_read to inspect them.";
-        lines.push(
-          `Scratchpad ${JSON.stringify(doc.title)} has ${parts.join(" and ")}. ${actionHint}`,
-        );
+      const notice = formatPendingUserUpdatesNotice(doc);
+      if (notice) {
+        lines.push(notice);
       }
     }
 

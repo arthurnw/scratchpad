@@ -628,6 +628,69 @@ describe("Scratchpad MCP Server (stdio)", () => {
       assert.equal(sessList.length, 1);
       assert.equal(sessList[0].id, "mcp-e2e");
       assert.equal(sessList[0].accessMode, "read-only");
+
+      // Simulate a user choice pick while the agent continues calling write tools:
+      // write tools must surface the unread user edit without clearing it,
+      // and scratchpad_read must include "Manual user edits since last read" and then clear it.
+      await client.callTool({
+        name: "scratchpad_upsert_block",
+        arguments: {
+          block: {
+            id: "open-q",
+            type: "choices",
+            title: "Open questions",
+            questions: [
+              {
+                id: "q1",
+                question: "File a Linear issue?",
+                options: [
+                  { id: "file", label: "File a Linear issue" },
+                  { id: "skip", label: "Skip" },
+                ],
+                selectedIds: [],
+              },
+            ],
+          },
+        },
+      });
+      const ctx = createStandaloneContext({
+        dataDir: path.join(tmp, "data", "scratchpad"),
+      });
+      ctx.store.updateChoice("mcp-e2e", "open-q", "q1", {
+        selectedIds: ["file"],
+      });
+      ctx.db.close();
+
+      // Agent calls a write tool without having called scratchpad_read yet
+      const taskUpdateRes = await client.callTool({
+        name: "scratchpad_task_update",
+        arguments: { taskId: "t-mcp", detail: "Still working" },
+      });
+      const taskUpdateText = (taskUpdateRes.content as Array<{ text: string }>)[0].text;
+      assert.ok(
+        taskUpdateText.includes('Picked "File a Linear issue"'),
+        `expected pending user edit in write tool output, got: ${taskUpdateText}`,
+      );
+
+      // First scratchpad_read must show the manual user edit section, then clear it
+      const firstRead = await client.callTool({
+        name: "scratchpad_read",
+        arguments: {},
+      });
+      const firstReadText = (firstRead.content as Array<{ text: string }>)[0].text;
+      assert.ok(
+        firstReadText.includes("## Manual user edits since last read (1)"),
+        `expected manual edits section in scratchpad_read, got: ${firstReadText}`,
+      );
+      assert.ok(firstReadText.includes('Picked "File a Linear issue"'));
+
+      // Subsequent write tool no longer repeats the cleared edit
+      const secondTaskUpdateRes = await client.callTool({
+        name: "scratchpad_task_update",
+        arguments: { taskId: "t-mcp", detail: "Done reading" },
+      });
+      const secondTaskUpdateText = (secondTaskUpdateRes.content as Array<{ text: string }>)[0].text;
+      assert.ok(!secondTaskUpdateText.includes('Picked "File a Linear issue"'));
     } finally {
       await client.close();
       fs.rmSync(tmp, { recursive: true, force: true });
