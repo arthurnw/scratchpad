@@ -5,13 +5,16 @@ import {
   formatPendingUserUpdatesNotice,
 } from "./format.ts";
 import {
+  EditKeys,
+  PendingTargets,
   clearUserEditKeys,
-  hashContent,
   mergeBlocksWithUserEdits,
   mergeBlockWithUserEdits,
   mergeLayoutWithUserEdits,
   mergeTasksWithUserEdits,
-  recordUserEdit,
+  recordUserFlagEdit,
+  recordUserHashEdit,
+  recordUserValueEdit,
 } from "./userEdits.ts";
 import {
   ScratchpadDocumentSchema,
@@ -1131,10 +1134,9 @@ export class ScratchpadStore {
     const blockTitle = incomingBlock.title?.trim() || incomingBlock.id;
     const isUpdate = idx >= 0 || updatedNested;
     if (!byAgent && !isUpdate) {
-      userEditedFields = recordUserEdit(
+      userEditedFields = recordUserFlagEdit(
         userEditedFields,
-        `block::${incomingBlock.id}::added`,
-        "1",
+        EditKeys.blockAdded(incomingBlock.id),
       );
     }
     const pendingEdits = byAgent
@@ -1191,16 +1193,7 @@ export class ScratchpadStore {
       .filter((p) => p.blockIds.length > 0 || (p.layout && p.layout.trim().length > 0));
     const userEditedFields = clearUserEditKeys(
       existing.userEditedFields,
-      (k) =>
-        k === `block::${blockId}::added` ||
-        k.startsWith(`checklist::${blockId}::`) ||
-        k.startsWith(`decision::${blockId}::`) ||
-        k.startsWith(`acceptance::${blockId}::`) ||
-        k === `inputs::${blockId}` ||
-        k === `html::${blockId}` ||
-        k === `markdown::${blockId}` ||
-        k === `table::${blockId}` ||
-        k === `board::${blockId}`,
+      (k) => EditKeys.isBlockKey(k, blockId),
     );
     const pendingEdits =
       byAgent || !removed
@@ -1385,11 +1378,11 @@ export class ScratchpadStore {
     const userEditedFields = byAgent
       ? clearUserEditKeys(
           existing.userEditedFields,
-          (k) => k === `checklist::${blockId}::${itemId}::status`,
+          (k) => k === EditKeys.checklistItemStatus(blockId, itemId),
         )
-      : recordUserEdit(
+      : recordUserValueEdit(
           existing.userEditedFields,
-          `checklist::${blockId}::${itemId}::status`,
+          EditKeys.checklistItemStatus(blockId, itemId),
           prevStatus,
           status,
         );
@@ -1399,7 +1392,7 @@ export class ScratchpadStore {
       : this.pushEdit(
           existing,
           {
-            target: `checklist (${blockId})`,
+            target: PendingTargets.checklist(blockId),
             summary: `"${foundTitle}" (${itemId}): status`,
             before: prevStatus,
             after: status,
@@ -1517,36 +1510,34 @@ export class ScratchpadStore {
 
     let userEditedFields = existing.userEditedFields;
     if (action.kind === "add" && addedItemId) {
-      userEditedFields = recordUserEdit(
+      userEditedFields = recordUserFlagEdit(
         userEditedFields,
-        `checklist::${blockId}::${addedItemId}::added`,
-        "1",
+        EditKeys.checklistItemAdded(blockId, addedItemId),
       );
     } else if (action.kind === "remove") {
       const wasUserAdded =
-        userEditedFields?.[`checklist::${blockId}::${action.itemId}::added`] !==
+        userEditedFields?.[EditKeys.checklistItemAdded(blockId, action.itemId)] !==
         undefined;
       userEditedFields = clearUserEditKeys(userEditedFields, (k) =>
-        k.startsWith(`checklist::${blockId}::${action.itemId}::`),
+        EditKeys.isChecklistItemKey(k, blockId, action.itemId),
       );
       if (!wasUserAdded) {
-        userEditedFields = recordUserEdit(
+        userEditedFields = recordUserFlagEdit(
           userEditedFields,
-          `checklist::${blockId}::${action.itemId}::removed`,
-          "1",
+          EditKeys.checklistItemRemoved(blockId, action.itemId),
         );
       }
     } else if (action.kind === "edit") {
-      userEditedFields = recordUserEdit(
+      userEditedFields = recordUserValueEdit(
         userEditedFields,
-        `checklist::${blockId}::${action.itemId}::edit`,
+        EditKeys.checklistItemEdit(blockId, action.itemId),
         before ?? "",
         after,
       );
     }
 
     const pendingEdits = this.pushEdit(existing, {
-      target: `checklist (${blockId})`,
+      target: PendingTargets.checklist(blockId),
       summary,
       before,
       after,
@@ -1584,22 +1575,22 @@ export class ScratchpadStore {
       throw new Error(`Markdown block "${blockId}" not found`);
     }
 
-    const userEditedFields = recordUserEdit(
+    const userEditedFields = recordUserHashEdit(
       existing.userEditedFields,
-      `markdown::${blockId}`,
-      hashContent(prevContent),
-      hashContent(content),
+      EditKeys.markdown(blockId),
+      prevContent,
+      content,
     );
 
     const pendingEdits = this.pushEdit(
       existing,
       {
-        target: `markdown (${blockId})`,
+        target: PendingTargets.markdown(blockId),
         summary: "Edited markdown content",
         before: prevContent,
         after: content,
       },
-      `markdown (${blockId})`,
+      PendingTargets.markdown(blockId),
     );
 
     return this.save({
@@ -1644,15 +1635,15 @@ export class ScratchpadStore {
       throw new Error(`Table cell (${rowIndex}, ${colKey}) not found in "${blockId}"`);
     }
 
-    const userEditedFields = recordUserEdit(
+    const userEditedFields = recordUserHashEdit(
       existing.userEditedFields,
-      `table::${blockId}`,
-      hashContent(prevRowsJson),
-      hashContent(nextRowsJson),
+      EditKeys.table(blockId),
+      prevRowsJson,
+      nextRowsJson,
     );
 
     const pendingEdits = this.pushEdit(existing, {
-      target: `table (${blockId})`,
+      target: PendingTargets.table(blockId),
       summary: `Edited row ${rowIndex + 1} · ${colKey}`,
       before: prevVal === null || prevVal === undefined ? "" : String(prevVal),
       after: value === null ? "" : String(value),
@@ -1703,15 +1694,15 @@ export class ScratchpadStore {
       throw new Error(`Table block "${blockId}" not found`);
     }
 
-    const userEditedFields = recordUserEdit(
+    const userEditedFields = recordUserHashEdit(
       existing.userEditedFields,
-      `table::${blockId}`,
-      hashContent(prevRowsJson),
-      hashContent(nextRowsJson),
+      EditKeys.table(blockId),
+      prevRowsJson,
+      nextRowsJson,
     );
 
     const pendingEdits = this.pushEdit(existing, {
-      target: `table (${blockId})`,
+      target: PendingTargets.table(blockId),
       summary,
     });
 
@@ -1734,15 +1725,15 @@ export class ScratchpadStore {
     const existing = this.get(threadId);
     if (!existing) throw new Error("Scratchpad not found for thread");
 
-    const userEditedFields = recordUserEdit(
+    const userEditedFields = recordUserHashEdit(
       existing.userEditedFields,
-      "layout",
-      hashContent(existing.layout ?? ""),
-      hashContent(layout),
+      EditKeys.layout,
+      existing.layout ?? "",
+      layout,
     );
 
     const pendingEdits = this.pushEdit(existing, {
-      target: "Canvas layout",
+      target: PendingTargets.layout,
       summary: meta?.summary ?? "Edited canvas HTML/prose",
       before: meta?.before,
       after: meta?.after,
@@ -1823,10 +1814,9 @@ export class ScratchpadStore {
     }
 
     const userEditedFields = patch.weights
-      ? recordUserEdit(
+      ? recordUserFlagEdit(
           existing.userEditedFields,
-          `decision::${blockId}::weights`,
-          "1",
+          EditKeys.decisionWeights(blockId),
         )
       : existing.userEditedFields;
 
@@ -1936,10 +1926,9 @@ export class ScratchpadStore {
       throw new Error(`Inputs block "${blockId}" not found`);
     }
 
-    const userEditedFields = recordUserEdit(
+    const userEditedFields = recordUserFlagEdit(
       existing.userEditedFields,
-      `inputs::${blockId}`,
-      "1",
+      EditKeys.inputs(blockId),
     );
 
     const pendingEdits = this.pushEdit(
@@ -2016,15 +2005,15 @@ export class ScratchpadStore {
       throw new Error(`Board card "${cardId}" or column "${targetColumnId}" not found`);
     }
 
-    const userEditedFields = recordUserEdit(
+    const userEditedFields = recordUserHashEdit(
       existing.userEditedFields,
-      `board::${blockId}`,
-      hashContent(prevColsJson),
-      hashContent(nextColsJson),
+      EditKeys.board(blockId),
+      prevColsJson,
+      nextColsJson,
     );
 
     const pendingEdits = this.pushEdit(existing, {
-      target: `board (${blockId})`,
+      target: PendingTargets.board(blockId),
       summary,
     });
 
@@ -2069,9 +2058,9 @@ export class ScratchpadStore {
       throw new Error(`Acceptance item "${itemId}" not found in "${blockId}"`);
     }
 
-    const userEditedFields = recordUserEdit(
+    const userEditedFields = recordUserValueEdit(
       existing.userEditedFields,
-      `acceptance::${blockId}::${itemId}::status`,
+      EditKeys.acceptanceItemStatus(blockId, itemId),
       prevStatus,
       status,
     );
@@ -2481,13 +2470,12 @@ export class ScratchpadStore {
     const tasks = [...(baseDoc.tasks ?? []), task];
     let userEditedFields = clearUserEditKeys(
       baseDoc.userEditedFields,
-      (k) => k === `tasks::${task.id}::removed`,
+      (k) => k === EditKeys.taskRemoved(task.id),
     );
     if (!byAgent) {
-      userEditedFields = recordUserEdit(
+      userEditedFields = recordUserFlagEdit(
         userEditedFields,
-        `tasks::${task.id}::added`,
-        "1",
+        EditKeys.taskAdded(task.id),
       );
     }
     const pendingEdits = byAgent
@@ -2600,39 +2588,38 @@ export class ScratchpadStore {
 
       if (byAgent) {
         userEditedFields = clearUserEditKeys(userEditedFields, (k) => {
-          if (patch.status !== undefined && k === `tasks::${taskId}::status`) {
+          if (patch.status !== undefined && k === EditKeys.taskStatus(taskId)) {
             return true;
           }
-          if (patch.title !== undefined && k === `tasks::${taskId}::title`) {
+          if (patch.title !== undefined && k === EditKeys.taskTitle(taskId)) {
             return true;
           }
-          if (otherFieldChanged && k === `tasks::${taskId}::edit`) {
+          if (otherFieldChanged && k === EditKeys.taskEdit(taskId)) {
             return true;
           }
           return false;
         });
       } else {
         if (statusChange) {
-          userEditedFields = recordUserEdit(
+          userEditedFields = recordUserValueEdit(
             userEditedFields,
-            `tasks::${taskId}::status`,
+            EditKeys.taskStatus(taskId),
             statusChange.before,
             statusChange.after,
           );
         }
         if (titleChange) {
-          userEditedFields = recordUserEdit(
+          userEditedFields = recordUserValueEdit(
             userEditedFields,
-            `tasks::${taskId}::title`,
+            EditKeys.taskTitle(taskId),
             titleChange.before,
             titleChange.after,
           );
         }
         if (otherFieldChanged) {
-          userEditedFields = recordUserEdit(
+          userEditedFields = recordUserFlagEdit(
             userEditedFields,
-            `tasks::${taskId}::edit`,
-            "1",
+            EditKeys.taskEdit(taskId),
           );
         }
       }
@@ -2640,12 +2627,12 @@ export class ScratchpadStore {
       if (parts.length === 1 && statusChange) {
         before = statusChange.before;
         after = statusChange.after;
-        coalesceKey = `tasks::${taskId}::status`;
+        coalesceKey = EditKeys.taskStatus(taskId);
         summary = `"${next.title}" (${taskId}): status`;
       } else if (parts.length === 1 && titleChange) {
         before = titleChange.before;
         after = titleChange.after;
-        coalesceKey = `tasks::${taskId}::title`;
+        coalesceKey = EditKeys.taskTitle(taskId);
         summary = `Renamed (${taskId})`;
       } else {
         summary =
@@ -2695,15 +2682,14 @@ export class ScratchpadStore {
 
     const tasks = (existing.tasks ?? []).filter((t) => t.id !== taskId);
     const wasUserAdded =
-      existing.userEditedFields?.[`tasks::${taskId}::added`] !== undefined;
+      existing.userEditedFields?.[EditKeys.taskAdded(taskId)] !== undefined;
     let userEditedFields = clearUserEditKeys(existing.userEditedFields, (k) =>
-      k.startsWith(`tasks::${taskId}::`),
+      EditKeys.isTaskKey(k, taskId),
     );
     if (!byAgent && !wasUserAdded) {
-      userEditedFields = recordUserEdit(
+      userEditedFields = recordUserFlagEdit(
         userEditedFields,
-        `tasks::${taskId}::removed`,
-        "1",
+        EditKeys.taskRemoved(taskId),
       );
     }
     const pendingEdits = byAgent
@@ -2797,10 +2783,9 @@ export class ScratchpadStore {
       throw new Error(`HTML block "${blockId}" not found`);
     }
 
-    const userEditedFields = recordUserEdit(
+    const userEditedFields = recordUserFlagEdit(
       existing.userEditedFields,
-      `html::${blockId}`,
-      "1",
+      EditKeys.html(blockId),
     );
 
     const pendingEdits = this.pushEdit(

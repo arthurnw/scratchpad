@@ -729,6 +729,13 @@ export const ScratchpadPageSchema = z.object({
 });
 export type ScratchpadPage = z.infer<typeof ScratchpadPageSchema>;
 
+export const UserEditedEntrySchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("value"), base: z.string().max(2000) }),
+  z.object({ kind: z.literal("hash"), baseHash: z.string().min(1).max(64) }),
+  z.object({ kind: z.literal("flag") }),
+]);
+export type UserEditedEntry = z.infer<typeof UserEditedEntrySchema>;
+
 export const ScratchpadDocumentSchema = z.object({
   threadId: z.string().min(1),
   title: z.string().min(1).max(200),
@@ -739,7 +746,9 @@ export const ScratchpadDocumentSchema = z.object({
   blocks: z.array(ScratchpadBlockSchema).max(100),
   annotations: z.array(ScratchpadAnnotationSchema).max(500),
   pendingEdits: z.array(ScratchpadPendingEditSchema).max(200).default([]),
-  userEditedFields: z.record(z.string(), z.string()).optional(),
+  userEditedFields: z
+    .record(z.string().max(200), UserEditedEntrySchema)
+    .optional(),
   revision: z.number().int().min(1),
   updatedAt: z.string(),
   lastAgentReadRevision: z.number().int().min(0).default(0),

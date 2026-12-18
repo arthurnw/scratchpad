@@ -3,7 +3,67 @@ import {
   type ScratchpadBlock,
   type ScratchpadPendingEdit,
   type ScratchpadTask,
+  type UserEditedEntry,
 } from "./schema.ts";
+
+export type UserEditedMap = Record<string, UserEditedEntry>;
+
+const MAX_USER_EDITED_KEYS = 500;
+const MAX_BASE_VALUE_LEN = 2000;
+
+/**
+ * Single source of truth for `userEditedFields` keys across store writers,
+ * `removeBlock` cleanup, and `setDoc` / `upsertBlock` merge readers.
+ */
+export const EditKeys = {
+  layout: "layout",
+  taskStatus: (taskId: string) => `tasks::${taskId}::status`,
+  taskTitle: (taskId: string) => `tasks::${taskId}::title`,
+  taskEdit: (taskId: string) => `tasks::${taskId}::edit`,
+  taskAdded: (taskId: string) => `tasks::${taskId}::added`,
+  taskRemoved: (taskId: string) => `tasks::${taskId}::removed`,
+  isTaskKey: (key: string, taskId: string) =>
+    key.startsWith(`tasks::${taskId}::`),
+
+  blockAdded: (blockId: string) => `block::${blockId}::added`,
+  checklistItemStatus: (blockId: string, itemId: string) =>
+    `checklist::${blockId}::${itemId}::status`,
+  checklistItemEdit: (blockId: string, itemId: string) =>
+    `checklist::${blockId}::${itemId}::edit`,
+  checklistItemAdded: (blockId: string, itemId: string) =>
+    `checklist::${blockId}::${itemId}::added`,
+  checklistItemRemoved: (blockId: string, itemId: string) =>
+    `checklist::${blockId}::${itemId}::removed`,
+  isChecklistItemKey: (key: string, blockId: string, itemId: string) =>
+    key.startsWith(`checklist::${blockId}::${itemId}::`),
+
+  decisionWeights: (blockId: string) => `decision::${blockId}::weights`,
+  inputs: (blockId: string) => `inputs::${blockId}`,
+  acceptanceItemStatus: (blockId: string, itemId: string) =>
+    `acceptance::${blockId}::${itemId}::status`,
+  html: (blockId: string) => `html::${blockId}`,
+  markdown: (blockId: string) => `markdown::${blockId}`,
+  table: (blockId: string) => `table::${blockId}`,
+  board: (blockId: string) => `board::${blockId}`,
+
+  isBlockKey: (key: string, blockId: string) => {
+    const parts = key.split("::");
+    return parts.length >= 2 && parts[0] !== "tasks" && parts[1] === blockId;
+  },
+} as const;
+
+/**
+ * Shared `pendingEdits[].target` builders so `store.ts` writers and
+ * `userEdits.ts` unread-edit checks never drift.
+ */
+export const PendingTargets = {
+  tasks: "tasks",
+  layout: "Canvas layout",
+  checklist: (blockId: string) => `checklist (${blockId})`,
+  markdown: (blockId: string) => `markdown (${blockId})`,
+  table: (blockId: string) => `table (${blockId})`,
+  board: (blockId: string) => `board (${blockId})`,
+} as const;
 
 /**
  * Compact, browser-safe content fingerprint (dual 32-bit FNV-1a) used to detect
@@ -22,39 +82,87 @@ export function hashContent(text: string): string {
   return `${(h1 >>> 0).toString(16).padStart(8, "0")}${(h2 >>> 0).toString(16).padStart(8, "0")}`;
 }
 
+function finalizeMap(next: UserEditedMap): UserEditedMap | undefined {
+  const keys = Object.keys(next);
+  if (keys.length === 0) return undefined;
+  if (keys.length > MAX_USER_EDITED_KEYS) {
+    for (const k of keys.slice(0, keys.length - MAX_USER_EDITED_KEYS)) {
+      delete next[k];
+    }
+  }
+  return next;
+}
+
 /**
- * Records a user-edited key mapped to its pre-user-edit base value.
- * Preserves the original base value across repeated user clicks (e.g.
- * `todo` -> `in_progress` -> `done` keeps `"todo"` as the base) and drops the
- * key if the user reverts back to the original base value.
+ * Records a user-edited scalar value (e.g. task status or title), preserving
+ * the original pre-user-edit base across repeated clicks and dropping the key
+ * if the user reverts back to that base.
  */
-export function recordUserEdit(
-  current: Record<string, string> | undefined,
+export function recordUserValueEdit(
+  current: UserEditedMap | undefined,
   key: string,
   baseValue: string,
   nextValue?: string,
-): Record<string, string> | undefined {
-  const next: Record<string, string> = { ...(current ?? {}) };
-  const existingBase = next[key];
-  const effectiveBase = existingBase !== undefined ? existingBase : baseValue;
-  if (nextValue !== undefined && effectiveBase === nextValue) {
+): UserEditedMap | undefined {
+  const next: UserEditedMap = { ...(current ?? {}) };
+  const prev = next[key];
+  const effectiveBase =
+    prev?.kind === "value" ? prev.base : baseValue.slice(0, MAX_BASE_VALUE_LEN);
+  if (
+    nextValue !== undefined &&
+    effectiveBase === nextValue.slice(0, MAX_BASE_VALUE_LEN)
+  ) {
     delete next[key];
   } else {
-    next[key] = effectiveBase;
+    next[key] = { kind: "value", base: effectiveBase };
   }
-  return Object.keys(next).length > 0 ? next : undefined;
+  return finalizeMap(next);
+}
+
+/**
+ * Records a user edit on large structured/text content using a compact content
+ * hash, preserving the original pre-user-edit hash across repeated edits.
+ */
+export function recordUserHashEdit(
+  current: UserEditedMap | undefined,
+  key: string,
+  baseContent: string,
+  nextContent: string,
+): UserEditedMap | undefined {
+  const next: UserEditedMap = { ...(current ?? {}) };
+  const prev = next[key];
+  const effectiveHash =
+    prev?.kind === "hash" ? prev.baseHash : hashContent(baseContent);
+  if (effectiveHash === hashContent(nextContent)) {
+    delete next[key];
+  } else {
+    next[key] = { kind: "hash", baseHash: effectiveHash };
+  }
+  return finalizeMap(next);
+}
+
+/**
+ * Records a structural/boolean user edit flag (e.g. item added, removed,
+ * weights adjusted, widget state changed).
+ */
+export function recordUserFlagEdit(
+  current: UserEditedMap | undefined,
+  key: string,
+): UserEditedMap | undefined {
+  const next: UserEditedMap = { ...(current ?? {}), [key]: { kind: "flag" } };
+  return finalizeMap(next);
 }
 
 export function clearUserEditKeys(
-  current: Record<string, string> | undefined,
+  current: UserEditedMap | undefined,
   matcher: (key: string) => boolean,
-): Record<string, string> | undefined {
+): UserEditedMap | undefined {
   if (!current) return undefined;
-  const next: Record<string, string> = {};
+  const next: UserEditedMap = {};
   for (const [k, v] of Object.entries(current)) {
     if (!matcher(k)) next[k] = v;
   }
-  return Object.keys(next).length > 0 ? next : undefined;
+  return finalizeMap(next);
 }
 
 function hasUnreadEdit(
@@ -64,16 +172,59 @@ function hasUnreadEdit(
   return pendingEdits.some(predicate);
 }
 
+/**
+ * Shared 3-way status preservation policy for tasks, inline checklists, and
+ * acceptance items: keep the user's status if the incoming agent value matches
+ * the stale pre-edit base or if the user already marked the item completed;
+ * otherwise allow genuine forward progress and clear the key.
+ */
+function resolvePreservedStatus<T extends string>(
+  tracked: UserEditedMap,
+  key: string,
+  incomingStatus: T,
+  prevStatus: T,
+  completedStatus: T,
+): T {
+  const entry = tracked[key];
+  if (entry?.kind !== "value") return incomingStatus;
+  if (incomingStatus === entry.base || prevStatus === completedStatus) {
+    return prevStatus;
+  }
+  delete tracked[key];
+  return incomingStatus;
+}
+
+/**
+ * Shared hash + unread-edit preservation policy for markdown, table rows,
+ * board columns, and canvas layout.
+ */
+function shouldPreserveHashedContent(
+  tracked: UserEditedMap,
+  key: string,
+  incomingSerialized: string,
+  pendingEdits: ScratchpadPendingEdit[],
+  pendingTarget: string,
+): boolean {
+  const entry = tracked[key];
+  if (entry?.kind !== "hash") return false;
+  const unread = hasUnreadEdit(pendingEdits, (e) => e.target === pendingTarget);
+  if (hashContent(incomingSerialized) === entry.baseHash || unread) {
+    return true;
+  }
+  delete tracked[key];
+  return false;
+}
+
 export function mergeTasksWithUserEdits(
   incomingTasks: ScratchpadTask[],
   existingTasks: ScratchpadTask[],
-  userEdited: Record<string, string> | undefined,
+  userEdited: UserEditedMap | undefined,
   pendingEdits: ScratchpadPendingEdit[],
 ): {
   tasks: ScratchpadTask[];
-  userEditedFields: Record<string, string> | undefined;
+  userEditedFields: UserEditedMap | undefined;
 } {
-  const tracked: Record<string, string> = { ...(userEdited ?? {}) };
+  const tracked: UserEditedMap = { ...(userEdited ?? {}) };
   if (existingTasks.length === 0 && Object.keys(tracked).length === 0) {
     return { tasks: incomingTasks, userEditedFields: userEdited };
   }
@@ -83,8 +234,7 @@ export function mergeTasksWithUserEdits(
   const seenIds = new Set<string>();
 
   for (const inc of incomingTasks) {
-    // Do not resurrect a task the user manually deleted
-    if (tracked[`tasks::${inc.id}::removed`] !== undefined) {
+    if (tracked[EditKeys.taskRemoved(inc.id)] !== undefined) {
       continue;
     }
     seenIds.add(inc.id);
@@ -96,39 +246,33 @@ export function mergeTasksWithUserEdits(
 
     const next: ScratchpadTask = { ...inc };
 
-    // Preserve user-edited task status
-    const statusKey = `tasks::${inc.id}::status`;
-    const statusBase = tracked[statusKey];
-    if (statusBase !== undefined) {
-      if (inc.status === statusBase || prev.status === "done") {
-        next.status = prev.status;
-      } else {
-        delete tracked[statusKey];
-      }
-    }
+    next.status = resolvePreservedStatus(
+      tracked,
+      EditKeys.taskStatus(inc.id),
+      inc.status,
+      prev.status,
+      "done",
+    );
 
-    // Preserve user-edited task title
-    const titleKey = `tasks::${inc.id}::title`;
-    const titleBase = tracked[titleKey];
-    if (titleBase !== undefined) {
+    const titleKey = EditKeys.taskTitle(inc.id);
+    const titleEntry = tracked[titleKey];
+    if (titleEntry?.kind === "value") {
       const unreadTitle = hasUnreadEdit(
         pendingEdits,
         (e) => e.coalesceKey === titleKey,
       );
-      if (inc.title === titleBase || unreadTitle) {
+      if (inc.title === titleEntry.base || unreadTitle) {
         next.title = prev.title;
       } else {
         delete tracked[titleKey];
       }
     }
 
-    // Preserve user-edited non-status fields when unread
-    const editKey = `tasks::${inc.id}::edit`;
-    if (tracked[editKey] !== undefined) {
+    if (tracked[EditKeys.taskEdit(inc.id)] !== undefined) {
       const unreadEdit = hasUnreadEdit(
         pendingEdits,
         (e) =>
-          e.target === "tasks" &&
+          e.target === PendingTargets.tasks &&
           (e.coalesceKey === `tasks::${inc.id}` ||
             e.coalesceKey === titleKey),
       );
@@ -147,10 +291,9 @@ export function mergeTasksWithUserEdits(
     merged.push(next);
   }
 
-  // Keep tasks manually added by the user if omitted from incoming payload
   for (const prev of existingTasks) {
     if (
-      tracked[`tasks::${prev.id}::added`] !== undefined &&
+      tracked[EditKeys.taskAdded(prev.id)] !== undefined &&
       !seenIds.has(prev.id)
     ) {
       merged.push(prev);
@@ -160,29 +303,29 @@ export function mergeTasksWithUserEdits(
 
   return {
     tasks: merged,
-    userEditedFields: Object.keys(tracked).length > 0 ? tracked : undefined,
+    userEditedFields: finalizeMap(tracked),
   };
 }
 
 export function mergeBlockWithUserEdits(
   incoming: ScratchpadBlock,
   existing: ScratchpadBlock | undefined,
-  userEdited: Record<string, string> | undefined,
+  userEdited: UserEditedMap | undefined,
   pendingEdits: ScratchpadPendingEdit[],
 ): {
   block: ScratchpadBlock;
-  userEditedFields: Record<string, string> | undefined;
+  userEditedFields: UserEditedMap | undefined;
 } {
   if (!existing || existing.type !== incoming.type) {
     return { block: incoming, userEditedFields: userEdited };
   }
 
-  const tracked: Record<string, string> = { ...(userEdited ?? {}) };
+  const tracked: UserEditedMap = { ...(userEdited ?? {}) };
   const blockId = incoming.id;
 
   const finish = (block: ScratchpadBlock) => ({
     block,
-    userEditedFields: Object.keys(tracked).length > 0 ? tracked : undefined,
+    userEditedFields: finalizeMap(tracked),
   });
 
   switch (incoming.type) {
@@ -195,12 +338,13 @@ export function mergeBlockWithUserEdits(
       const seen = new Set<string>();
       const unreadBlockEdit = hasUnreadEdit(
         pendingEdits,
-        (e) => e.target === `checklist (${blockId})`,
+        (e) => e.target === PendingTargets.checklist(blockId),
       );
 
       for (const incItem of incoming.items) {
         if (
-          tracked[`checklist::${blockId}::${incItem.id}::removed`] !== undefined
+          tracked[EditKeys.checklistItemRemoved(blockId, incItem.id)] !==
+          undefined
         ) {
           continue;
         }
@@ -212,20 +356,18 @@ export function mergeBlockWithUserEdits(
         }
         const nextItem = { ...incItem };
 
-        const statusKey = `checklist::${blockId}::${incItem.id}::status`;
-        const statusBase = tracked[statusKey];
-        if (statusBase !== undefined) {
-          if (incItem.status === statusBase || prevItem.status === "done") {
-            nextItem.status = prevItem.status;
-          } else {
-            delete tracked[statusKey];
-          }
-        }
+        nextItem.status = resolvePreservedStatus(
+          tracked,
+          EditKeys.checklistItemStatus(blockId, incItem.id),
+          incItem.status,
+          prevItem.status,
+          "done",
+        );
 
-        const editKey = `checklist::${blockId}::${incItem.id}::edit`;
-        const editBase = tracked[editKey];
-        if (editBase !== undefined) {
-          if (incItem.title === editBase || unreadBlockEdit) {
+        const editKey = EditKeys.checklistItemEdit(blockId, incItem.id);
+        const editEntry = tracked[editKey];
+        if (editEntry?.kind === "value") {
+          if (incItem.title === editEntry.base || unreadBlockEdit) {
             nextItem.title = prevItem.title;
             if (prevItem.detail !== undefined) nextItem.detail = prevItem.detail;
             if (prevItem.tag !== undefined) nextItem.tag = prevItem.tag;
@@ -239,7 +381,7 @@ export function mergeBlockWithUserEdits(
 
       for (const prevItem of existing.items) {
         if (
-          tracked[`checklist::${blockId}::${prevItem.id}::added`] !==
+          tracked[EditKeys.checklistItemAdded(blockId, prevItem.id)] !==
             undefined &&
           !seen.has(prevItem.id)
         ) {
@@ -283,7 +425,7 @@ export function mergeBlockWithUserEdits(
       ) {
         next.selectedOptionId = existing.selectedOptionId;
       }
-      if (tracked[`decision::${blockId}::weights`] !== undefined) {
+      if (tracked[EditKeys.decisionWeights(blockId)] !== undefined) {
         const prevWeights = new Map(
           existing.criteria.map((c) => [c.id, c.weight]),
         );
@@ -318,7 +460,7 @@ export function mergeBlockWithUserEdits(
       }
       if (Object.keys(preserved).length === 0) return finish(incoming);
 
-      if (tracked[`inputs::${blockId}`] !== undefined) {
+      if (tracked[EditKeys.inputs(blockId)] !== undefined) {
         return finish({
           ...incoming,
           values: { ...(incoming.values ?? {}), ...preserved },
@@ -336,15 +478,14 @@ export function mergeBlockWithUserEdits(
       const items = incoming.items.map((incItem) => {
         const prevItem = prevById.get(incItem.id);
         if (!prevItem) return incItem;
-        const statusKey = `acceptance::${blockId}::${incItem.id}::status`;
-        const statusBase = tracked[statusKey];
-        if (statusBase !== undefined) {
-          if (incItem.status === statusBase || prevItem.status === "passed") {
-            return { ...incItem, status: prevItem.status };
-          }
-          delete tracked[statusKey];
-        }
-        return incItem;
+        const status = resolvePreservedStatus(
+          tracked,
+          EditKeys.acceptanceItemStatus(blockId, incItem.id),
+          incItem.status,
+          prevItem.status,
+          "passed",
+        );
+        return status === incItem.status ? incItem : { ...incItem, status };
       });
       return finish({ ...incoming, items });
     }
@@ -353,7 +494,7 @@ export function mergeBlockWithUserEdits(
       if (existing.type !== "html" || !existing.state) {
         return finish(incoming);
       }
-      if (tracked[`html::${blockId}`] !== undefined) {
+      if (tracked[EditKeys.html(blockId)] !== undefined) {
         return finish({
           ...incoming,
           state: { ...(incoming.state ?? {}), ...existing.state },
@@ -367,34 +508,32 @@ export function mergeBlockWithUserEdits(
 
     case "markdown": {
       if (existing.type !== "markdown") return finish(incoming);
-      const key = `markdown::${blockId}`;
-      const baseHash = tracked[key];
-      if (baseHash !== undefined) {
-        const unread = hasUnreadEdit(
+      if (
+        shouldPreserveHashedContent(
+          tracked,
+          EditKeys.markdown(blockId),
+          incoming.content,
           pendingEdits,
-          (e) => e.target === `markdown (${blockId})`,
-        );
-        if (hashContent(incoming.content) === baseHash || unread) {
-          return finish({ ...incoming, content: existing.content });
-        }
-        delete tracked[key];
+          PendingTargets.markdown(blockId),
+        )
+      ) {
+        return finish({ ...incoming, content: existing.content });
       }
       return finish(incoming);
     }
 
     case "table": {
       if (existing.type !== "table") return finish(incoming);
-      const key = `table::${blockId}`;
-      const baseHash = tracked[key];
-      if (baseHash !== undefined) {
-        const unread = hasUnreadEdit(
+      if (
+        shouldPreserveHashedContent(
+          tracked,
+          EditKeys.table(blockId),
+          JSON.stringify(incoming.rows),
           pendingEdits,
-          (e) => e.target === `table (${blockId})`,
-        );
-        if (hashContent(JSON.stringify(incoming.rows)) === baseHash || unread) {
-          return finish({ ...incoming, rows: existing.rows });
-        }
-        delete tracked[key];
+          PendingTargets.table(blockId),
+        )
+      ) {
+        return finish({ ...incoming, rows: existing.rows });
       }
       return finish(incoming);
     }
@@ -403,28 +542,23 @@ export function mergeBlockWithUserEdits(
       if (existing.type !== "board" || incoming.source === "tasks") {
         return finish(incoming);
       }
-      const key = `board::${blockId}`;
-      const baseHash = tracked[key];
-      if (baseHash !== undefined) {
-        const unread = hasUnreadEdit(
+      if (
+        shouldPreserveHashedContent(
+          tracked,
+          EditKeys.board(blockId),
+          JSON.stringify(incoming.columns),
           pendingEdits,
-          (e) => e.target === `board (${blockId})`,
-        );
-        if (
-          hashContent(JSON.stringify(incoming.columns)) === baseHash ||
-          unread
-        ) {
-          return finish({ ...incoming, columns: existing.columns });
-        }
-        delete tracked[key];
+          PendingTargets.board(blockId),
+        )
+      ) {
+        return finish({ ...incoming, columns: existing.columns });
       }
       return finish(incoming);
     }
 
     case "slideshow": {
       if (existing.type !== "slideshow") return finish(incoming);
-      let nextTracked: Record<string, string> | undefined =
-        Object.keys(tracked).length > 0 ? tracked : undefined;
+      let nextTracked = finalizeMap(tracked);
       const slides = incoming.slides.map((incSlide) => {
         const prevSlide = existing.slides.find((s) => s.id === incSlide.id);
         if (!prevSlide) return incSlide;
@@ -455,11 +589,11 @@ export function mergeBlockWithUserEdits(
 export function mergeBlocksWithUserEdits(
   incomingBlocks: ScratchpadBlock[],
   existingBlocks: ScratchpadBlock[],
-  userEdited: Record<string, string> | undefined,
+  userEdited: UserEditedMap | undefined,
   pendingEdits: ScratchpadPendingEdit[],
 ): {
   blocks: ScratchpadBlock[];
-  userEditedFields: Record<string, string> | undefined;
+  userEditedFields: UserEditedMap | undefined;
 } {
   let nextTracked = userEdited;
   const merged: ScratchpadBlock[] = [];
@@ -473,11 +607,10 @@ export function mergeBlocksWithUserEdits(
     merged.push(res.block);
   }
 
-  // Keep blocks manually added by the user if omitted from incoming payload
   if (nextTracked) {
     for (const prev of existingBlocks) {
       if (
-        nextTracked[`block::${prev.id}::added`] !== undefined &&
+        nextTracked[EditKeys.blockAdded(prev.id)] !== undefined &&
         !seenIds.has(prev.id)
       ) {
         merged.push(prev);
@@ -492,28 +625,30 @@ export function mergeBlocksWithUserEdits(
 export function mergeLayoutWithUserEdits(
   incomingLayout: string | undefined,
   existingLayout: string | undefined,
-  userEdited: Record<string, string> | undefined,
+  userEdited: UserEditedMap | undefined,
   pendingEdits: ScratchpadPendingEdit[],
 ): {
   layout: string | undefined;
-  userEditedFields: Record<string, string> | undefined;
+  userEditedFields: UserEditedMap | undefined;
 } {
-  if (!userEdited || userEdited.layout === undefined || existingLayout === undefined) {
+  if (
+    !userEdited ||
+    userEdited[EditKeys.layout] === undefined ||
+    existingLayout === undefined
+  ) {
     return { layout: incomingLayout, userEditedFields: userEdited };
   }
-  const unread = hasUnreadEdit(
-    pendingEdits,
-    (e) => e.target === "Canvas layout",
-  );
+  const tracked: UserEditedMap = { ...userEdited };
   if (
-    incomingLayout !== undefined &&
-    (hashContent(incomingLayout) === userEdited.layout || unread)
+    shouldPreserveHashedContent(
+      tracked,
+      EditKeys.layout,
+      incomingLayout ?? "",
+      pendingEdits,
+      PendingTargets.layout,
+    )
   ) {
-    return { layout: existingLayout, userEditedFields: userEdited };
+    return { layout: existingLayout, userEditedFields: finalizeMap(tracked) };
   }
-  if (incomingLayout === undefined && unread) {
-    return { layout: existingLayout, userEditedFields: userEdited };
-  }
-  const nextTracked = clearUserEditKeys(userEdited, (k) => k === "layout");
-  return { layout: incomingLayout, userEditedFields: nextTracked };
+  return { layout: incomingLayout, userEditedFields: finalizeMap(tracked) };
 }
