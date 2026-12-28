@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./markdown": "./src/markdown.tsx",
     "./mermaid": "./src/mermaid.tsx",
+    "./mermaid-renderer": "./src/mermaidRenderer.tsx",
     "./personal-notes": "./src/PersonalNotesEditor.tsx",
     "./styles.css": "./src/styles.css"
   },

@@ -10,6 +10,11 @@ export {
 export { ScratchpadView } from "./ScratchpadView.tsx";
 export { ScratchpadMarkdown } from "./markdown.tsx";
 export {
+  createScratchpadMermaid,
+  type ScratchpadDiagramProps,
+  type ScratchpadMermaidApi,
+} from "./mermaidRenderer.tsx";
+export {
   SCRATCHPAD_THEMES,
   SCRATCHPAD_THEME_ORDER,
   type ScratchpadThemeId,
