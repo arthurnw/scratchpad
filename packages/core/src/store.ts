@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type Database from "better-sqlite3";
 import {
   formatChoicePicks,
   formatPendingUserUpdatesNotice,
@@ -256,10 +255,26 @@ export interface UpsertBlockInput {
   pageTitle?: string;
 }
 
+export interface SqliteStatement {
+  get(...params: unknown[]): unknown;
+  all(...params: unknown[]): unknown[];
+  run(...params: unknown[]): {
+    changes: number | bigint;
+    lastInsertRowid: number | bigint;
+  };
+}
+
+/** Minimal synchronous SQLite handle accepted by ScratchpadStore (satisfied by both better-sqlite3 and node:sqlite). */
+export interface SqliteDatabase {
+  prepare(sql: string): SqliteStatement;
+  exec(sql: string): unknown;
+  close?(): void;
+}
+
 export class ScratchpadStore {
-  private readonly db: Database.Database;
+  private readonly db: SqliteDatabase;
   private readonly defaultAccessMode: SessionAccessMode;
-  constructor(db: Database.Database, opts?: ScratchpadStoreOptions) {
+  constructor(db: SqliteDatabase, opts?: ScratchpadStoreOptions) {
     this.db = db;
     this.defaultAccessMode = opts?.defaultAccessMode ?? "read-only";
   }

@@ -10,6 +10,7 @@
     "./prefs": "./src/prefs.ts",
     "./export": "./src/export.ts",
     "./mermaid": "./src/mermaid.ts",
+    "./node-sqlite": "./src/nodeSqlite.ts",
     "./export-template.html": "./assets/export-template.html"
   },
   "scripts": {
@@ -18,9 +19,6 @@
   },
   "dependencies": {
     "zod": "^4.6.5"
-  },
-  "peerDependencies": {
-    "better-sqlite3": "^13.2.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",
