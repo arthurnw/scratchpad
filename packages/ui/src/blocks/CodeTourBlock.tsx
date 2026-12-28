@@ -6,8 +6,8 @@ import type {
   CodeTourFile,
   ScratchpadBlock,
 } from "@arthurnw/scratchpad-core/schema";
-import { CodeBlock } from "./CodeBlock";
-import { DiffBlock } from "./DiffBlock";
+import { CodeBlock } from "./CodeBlock.tsx";
+import { DiffBlock } from "./DiffBlock.tsx";
 
 type CodeTourBlockData = Extract<ScratchpadBlock, { type: "code_tour" }>;
 

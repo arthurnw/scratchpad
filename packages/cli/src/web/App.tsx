@@ -1,7 +1,7 @@
 import {
   ScratchpadAdapterProvider,
+  ScratchpadMarkdown,
   ScratchpadView,
-  sanitizeMarkdownHtml,
   type ScratchpadAdapter,
   type ScratchpadTransport,
 } from "@arthurnw/scratchpad-ui";
@@ -15,7 +15,6 @@ import type {
 import type { SelectedLineRange } from "@pierre/diffs";
 import { File as PierreFile, PatchDiff } from "@pierre/diffs/react";
 import * as LucideIcons from "lucide-react";
-import { marked } from "marked";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -239,22 +238,6 @@ function createHttpTransport(): ScratchpadTransport {
     resolveNoteImageUrl: (relPath) =>
       `/api/note-image?path=${encodeURIComponent(relPath)}`,
   };
-}
-
-function StandaloneMarkdown({
-  content,
-  className,
-}: {
-  content: string;
-  className?: string;
-}) {
-  const html = useMemo(
-    () => sanitizeMarkdownHtml(String(marked.parse(content))),
-    [content],
-  );
-  return (
-    <div className={className} dangerouslySetInnerHTML={{ __html: html }} />
-  );
 }
 
 function StandaloneDiff({
@@ -672,7 +655,7 @@ export function App() {
     return {
       transport: createHttpTransport(),
       renderers: {
-        Markdown: StandaloneMarkdown,
+        Markdown: ScratchpadMarkdown,
         Diff: StandaloneDiff,
         Code: StandaloneCode,
         Diagram: ScratchpadMermaid,

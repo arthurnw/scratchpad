@@ -846,6 +846,7 @@ export type PageSplitThreshold = z.infer<typeof PageSplitThresholdSchema>;
 export const ScratchpadPrefsSchema = z.object({
   theme: z.enum(["paper", "light", "midnight", "match"]).default("paper"),
   annotationMode: z.enum(["sidebar", "inline", "popover"]).default("sidebar"),
+  sidebarOpen: z.boolean().default(true),
   autoNotify: z.boolean().default(false),
   proactiveAgent: z.boolean().default(true),
   pageSplitThreshold: PageSplitThresholdSchema.default("balanced"),
@@ -869,6 +870,7 @@ export type ScratchpadPrefs = z.infer<typeof ScratchpadPrefsSchema>;
 export const ScratchpadPrefsPatchSchema = z.object({
   theme: z.enum(["paper", "light", "midnight", "match"]).optional(),
   annotationMode: z.enum(["sidebar", "inline", "popover"]).optional(),
+  sidebarOpen: z.boolean().optional(),
   autoNotify: z.boolean().optional(),
   proactiveAgent: z.boolean().optional(),
   pageSplitThreshold: PageSplitThresholdSchema.optional(),

@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./markdown": "./src/markdown.tsx",
     "./mermaid": "./src/mermaid.tsx",
     "./personal-notes": "./src/PersonalNotesEditor.tsx",
     "./styles.css": "./src/styles.css"
@@ -20,6 +21,7 @@
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
+    "marked": "^18.4.1",
     "mermaid": "^12.4.1",
     "modern-screenshot": "4.7.0",
     "recharts": "^3.8.1"

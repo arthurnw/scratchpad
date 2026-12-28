@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useScratchpadAdapter } from "../adapter.tsx";
 import { Button, Icon } from "../primitives.tsx";
 import type { AnnotationAnchor, ScratchpadBlock } from "@arthurnw/scratchpad-core/schema";
-import { HtmlBlock } from "./HtmlBlock";
+import { HtmlBlock } from "./HtmlBlock.tsx";
 import {
   AnchorNotePin,
   anchorKey,

@@ -7,14 +7,13 @@ import {
 } from "@arthurnw/scratchpad-core/schema";
 import {
   ScratchpadAdapterProvider,
+  ScratchpadMarkdown,
   ScratchpadView,
-  sanitizeMarkdownHtml,
   sanitizeSvg,
   type ScratchpadAdapter,
   type ScratchpadTransport,
 } from "@arthurnw/scratchpad-ui";
 import * as LucideIcons from "lucide-react";
-import { marked } from "marked";
 import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./app.css";
@@ -27,20 +26,6 @@ function readEmbeddedSnapshot(): ScratchpadExportSnapshot | null {
   } catch {
     return null;
   }
-}
-
-function ExportMarkdown({
-  content,
-  className,
-}: {
-  content: string;
-  className?: string;
-}) {
-  const html = useMemo(
-    () => sanitizeMarkdownHtml(String(marked.parse(content))),
-    [content],
-  );
-  return <div className={className} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 function ExportCode({
@@ -522,7 +507,7 @@ function ExportApp({ snapshot }: { snapshot: ScratchpadExportSnapshot }) {
     return {
       transport: createInMemoryTransport(snapshot),
       renderers: {
-        Markdown: ExportMarkdown,
+        Markdown: ScratchpadMarkdown,
         Diff: ExportDiff,
         Code: ExportCode,
         Diagram: ({ blockId, source }) => {

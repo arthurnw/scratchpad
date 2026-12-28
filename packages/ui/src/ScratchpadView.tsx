@@ -35,10 +35,10 @@ import {
   type ScratchpadPrefsPatch,
   type SlideChildBlock,
 } from "@arthurnw/scratchpad-core/schema";
-import { AnnotationThread } from "./AnnotationThread";
+import { AnnotationThread } from "./AnnotationThread.tsx";
 import { AnnotationUiProvider, anchorKey } from "./AnchorNotePin.tsx";
 import { BlockMenuButton } from "./BlockMenuButton.tsx";
-import { BlockShell, type AnnotationDisplayMode } from "./BlockShell";
+import { BlockShell, type AnnotationDisplayMode } from "./BlockShell.tsx";
 import {
   USER_CREATABLE_BLOCKS,
   createStarterBlock,
@@ -68,12 +68,12 @@ import {
 import {
   FloatingNoteComposer,
   type FloatingComposeRequest,
-} from "./FloatingNoteComposer";
+} from "./FloatingNoteComposer.tsx";
 import {
   HtmlLayoutRenderer,
   extractReferencedBlockIds,
-} from "./HtmlLayoutRenderer";
-import { NotesSidebar } from "./NotesSidebar";
+} from "./HtmlLayoutRenderer.tsx";
+import { NotesSidebar } from "./NotesSidebar.tsx";
 import { RectAnnotationsLayer } from "./RectAnnotationsLayer.tsx";
 import {
   AreaAnnotationBanner,
@@ -83,29 +83,29 @@ import {
   getActiveDraftRect,
   useAreaAnnotation,
 } from "./AreaAnnotation.tsx";
-import { AcceptanceBlock } from "./blocks/AcceptanceBlock";
-import { BoardBlock } from "./blocks/BoardBlock";
-import { ChartBlock } from "./blocks/ChartBlock";
-import { ChecklistBlock } from "./blocks/ChecklistBlock";
-import { ChoicesBlock } from "./blocks/ChoicesBlock";
-import { CodeBlock } from "./blocks/CodeBlock";
-import { CodeTourBlock } from "./blocks/CodeTourBlock";
-import { CompareBlock } from "./blocks/CompareBlock";
-import { DecisionBlock } from "./blocks/DecisionBlock";
-import { DiagramBlock } from "./blocks/DiagramBlock";
-import { DiffBlock } from "./blocks/DiffBlock";
+import { AcceptanceBlock } from "./blocks/AcceptanceBlock.tsx";
+import { BoardBlock } from "./blocks/BoardBlock.tsx";
+import { ChartBlock } from "./blocks/ChartBlock.tsx";
+import { ChecklistBlock } from "./blocks/ChecklistBlock.tsx";
+import { ChoicesBlock } from "./blocks/ChoicesBlock.tsx";
+import { CodeBlock } from "./blocks/CodeBlock.tsx";
+import { CodeTourBlock } from "./blocks/CodeTourBlock.tsx";
+import { CompareBlock } from "./blocks/CompareBlock.tsx";
+import { DecisionBlock } from "./blocks/DecisionBlock.tsx";
+import { DiagramBlock } from "./blocks/DiagramBlock.tsx";
+import { DiffBlock } from "./blocks/DiffBlock.tsx";
 import {
   HtmlBlock,
   downloadStandaloneHtmlBlock,
-} from "./blocks/HtmlBlock";
-import { ImageBlock } from "./blocks/ImageBlock";
-import { InputsBlock } from "./blocks/InputsBlock";
-import { MarkdownBlock } from "./blocks/MarkdownBlock";
-import { MetricsBlock } from "./blocks/MetricsBlock";
-import { SlideshowBlock } from "./blocks/SlideshowBlock";
-import { TableBlock } from "./blocks/TableBlock";
-import { TimelineBlock } from "./blocks/TimelineBlock";
-import { VariantsBlock } from "./blocks/VariantsBlock";
+} from "./blocks/HtmlBlock.tsx";
+import { ImageBlock } from "./blocks/ImageBlock.tsx";
+import { InputsBlock } from "./blocks/InputsBlock.tsx";
+import { MarkdownBlock } from "./blocks/MarkdownBlock.tsx";
+import { MetricsBlock } from "./blocks/MetricsBlock.tsx";
+import { SlideshowBlock } from "./blocks/SlideshowBlock.tsx";
+import { TableBlock } from "./blocks/TableBlock.tsx";
+import { TimelineBlock } from "./blocks/TimelineBlock.tsx";
+import { VariantsBlock } from "./blocks/VariantsBlock.tsx";
 import {
   BODY_FONTS,
   DEFAULT_FONT_PREFS,
@@ -117,13 +117,13 @@ import {
   fontPrefsSummary,
   fontStyleVars,
   type ScratchpadFontPrefs,
-} from "./fonts";
+} from "./fonts.ts";
 import {
   SCRATCHPAD_THEMES,
   SCRATCHPAD_THEME_ORDER,
   themeStyleVars,
   type ScratchpadThemeId,
-} from "./themes";
+} from "./themes.ts";
 
 const ANNOTATION_MODE_ORDER: AnnotationDisplayMode[] = [
   "sidebar",
@@ -237,7 +237,9 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       updatedAt: string;
     }>
   >([]);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(
+    DEFAULT_PREFS.sidebarOpen,
+  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsRef = useRef<HTMLDivElement>(null);
   const [addBlockOpen, setAddBlockOpen] = useState(false);
@@ -320,6 +322,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
         if (cancelled) return;
         setThemeId(prefs.theme);
         setAnnotationMode(prefs.annotationMode);
+        setSidebarOpen(prefs.sidebarOpen);
         setAutoNotify(prefs.autoNotify);
         setProactiveAgent(prefs.proactiveAgent);
         setPageSplitThreshold(prefs.pageSplitThreshold);
@@ -345,6 +348,16 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
 
   function persistPrefs(patch: ScratchpadPrefsPatch) {
     void transport.updatePrefs(patch).catch(() => undefined);
+  }
+
+  function updateSidebarOpen(next: boolean | ((cur: boolean) => boolean)) {
+    setSidebarOpen((cur) => {
+      const resolved = typeof next === "function" ? next(cur) : next;
+      if (resolved !== cur) {
+        persistPrefs({ sidebarOpen: resolved });
+      }
+      return resolved;
+    });
   }
 
   useEffect(() => {
@@ -472,7 +485,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
   function selectAnnotationMode(next: AnnotationDisplayMode) {
     setAnnotationMode(next);
     persistPrefs({ annotationMode: next });
-    if (next === "sidebar") setSidebarOpen(true);
+    if (next === "sidebar") updateSidebarOpen(true);
   }
 
   function toggleAutoNotify() {
@@ -884,7 +897,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       } else if (lower === "b") {
         if (annotationMode === "sidebar") {
           e.preventDefault();
-          setSidebarOpen((v) => !v);
+          updateSidebarOpen((v) => !v);
         }
       } else if (lower === "n") {
         if (renderers.PersonalNotes) {
@@ -1084,7 +1097,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       );
       setDoc(next);
       if (annotationMode === "sidebar") {
-        setSidebarOpen(true);
+        updateSidebarOpen(true);
       }
     } catch (error) {
       onToastError("Could not save note", error);
@@ -1804,7 +1817,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
         onStartAnnotate={(anchor, point) =>
           openComposer(block.id, anchor ?? { kind: "block" }, point)
         }
-        onOpenSidebar={() => setSidebarOpen(true)}
+        onOpenSidebar={() => updateSidebarOpen(true)}
         onResolveAnnotation={(id, resolved) =>
           void handleResolveAnnotation(id, resolved)
         }
@@ -1985,7 +1998,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                 type="button"
                 onClick={() => {
                   if (annotationMode === "sidebar") {
-                    setSidebarOpen((v) => !v);
+                    updateSidebarOpen((v) => !v);
                     return;
                   }
                   const openNotes = doc.annotations.filter((a) => !a.resolved);
@@ -2131,7 +2144,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               size="icon"
               className="size-7 text-muted-foreground hover:text-foreground"
               aria-label={sidebarOpen ? "Collapse notes rail" : "Expand notes rail"}
-              onClick={() => setSidebarOpen((v) => !v)}
+              onClick={() => updateSidebarOpen((v) => !v)}
             >
               <Icon name="Columns2" className="size-3.5" />
             </Button>
@@ -3373,7 +3386,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             hoveredAnnotationIds={hoveredAnnotationIds}
             focusedAnnotationIds={focusedAnnotationIds}
             onHoverAnnotations={setHoveredAnnotationIds}
-            onClose={() => setSidebarOpen(false)}
+            onClose={() => updateSidebarOpen(false)}
           />
         )}
       </div>

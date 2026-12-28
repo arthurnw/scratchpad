@@ -6,7 +6,7 @@ import type {
   ScratchpadAnnotation,
   ScratchpadBlock,
 } from "@arthurnw/scratchpad-core/schema";
-import { AnnotationThread } from "./AnnotationThread";
+import { AnnotationThread } from "./AnnotationThread.tsx";
 import {
   RectAnnotationsLayer,
   type DraftRectPreview,

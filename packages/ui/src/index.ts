@@ -8,6 +8,7 @@ export {
   type TableRowsAction,
 } from "./adapter.tsx";
 export { ScratchpadView } from "./ScratchpadView.tsx";
+export { ScratchpadMarkdown } from "./markdown.tsx";
 export {
   SCRATCHPAD_THEMES,
   SCRATCHPAD_THEME_ORDER,

@@ -537,17 +537,20 @@ describe("ScratchpadStore", () => {
       const prefs = new ScratchpadPrefsStore(prefsPath);
       assert.equal(prefs.get().theme, "paper");
       assert.equal(prefs.get().fonts.scale, 1);
+      assert.equal(prefs.get().sidebarOpen, true);
 
       const updated = prefs.update({
         theme: "midnight",
         fonts: { heading: "hedvig-serif", scale: 1.15 },
         railWidth: 320,
+        sidebarOpen: false,
       });
       assert.equal(updated.theme, "midnight");
       assert.equal(updated.fonts.heading, "hedvig-serif");
       assert.equal(updated.fonts.body, "geist");
       assert.equal(updated.fonts.scale, 1.15);
       assert.equal(updated.railWidth, 320);
+      assert.equal(updated.sidebarOpen, false);
 
       // Fresh instance reads persisted file
       const reloaded = new ScratchpadPrefsStore(prefsPath).get();
