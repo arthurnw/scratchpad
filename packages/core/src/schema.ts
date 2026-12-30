@@ -706,6 +706,7 @@ export const ScratchpadAnnotationSchema = z.object({
   replies: z.array(AnnotationReplySchema).max(50).default([]),
   createdAt: z.string(),
   updatedAt: z.string().optional(),
+  pendingForAgent: z.boolean().optional(),
 });
 export type ScratchpadAnnotation = z.infer<typeof ScratchpadAnnotationSchema>;
 

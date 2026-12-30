@@ -263,6 +263,7 @@ export interface ScratchpadRenderers {
     onSave: (html: string) => Promise<void>;
     onInsertToChat?: (text: string) => void;
     onCopyText?: (text: string) => Promise<boolean>;
+    onUploadImage?: (dataUrl: string) => Promise<string>;
   }>;
   Icon: ComponentType<{
     name: string;

@@ -1768,12 +1768,29 @@ export class ScratchpadStore {
   clearPendingEdits(threadId: string): ScratchpadDocument | null {
     const existing = this.get(threadId);
     if (!existing) return null;
-    if ((existing.pendingEdits ?? []).length === 0) return existing;
+    const hasPendingAnnotations = existing.annotations.some(
+      (a) => a.pendingForAgent !== false,
+    );
+    if (
+      (existing.pendingEdits ?? []).length === 0 &&
+      !existing.userMutatedSinceAgentRead &&
+      existing.lastAgentReadRevision === existing.revision &&
+      !hasPendingAnnotations
+    ) {
+      return existing;
+    }
+    const annotations = hasPendingAnnotations
+      ? existing.annotations.map((a) =>
+          a.pendingForAgent !== false ? { ...a, pendingForAgent: false } : a,
+        )
+      : existing.annotations;
     return this.save({
       ...existing,
+      annotations,
       pendingEdits: [],
       userMutatedSinceAgentRead: false,
       lastAgentReadRevision: existing.revision,
+      updatedAt: new Date().toISOString(),
     });
   }
 
@@ -2836,25 +2853,28 @@ export class ScratchpadStore {
     const existing = this.get(threadId);
     if (!existing) throw new Error("Scratchpad not found for thread");
 
+    const author = input.author ?? "user";
+    const nextRevision = existing.revision + 1;
     const annotation: ScratchpadAnnotation = {
       id: `note_${randomUUID().slice(0, 8)}`,
       blockId: input.blockId,
       anchor: input.anchor,
       body: input.body.trim(),
       ...(input.images && input.images.length > 0 ? { images: input.images } : {}),
-      author: input.author ?? "user",
+      author,
       resolved: false,
       replies: [],
       createdAt: new Date().toISOString(),
+      pendingForAgent: author === "user",
     };
 
     return this.save({
       ...existing,
       annotations: [...existing.annotations, annotation],
-      revision: existing.revision + 1,
+      revision: nextRevision,
       updatedAt: new Date().toISOString(),
       userMutatedSinceAgentRead:
-        input.author === "agent" ? existing.userMutatedSinceAgentRead : true,
+        author === "agent" ? existing.userMutatedSinceAgentRead : true,
     });
   }
 
@@ -2877,6 +2897,7 @@ export class ScratchpadStore {
     }
 
     const now = new Date().toISOString();
+    const nextRevision = existing.revision + 1;
     let found = false;
     const annotations = existing.annotations.map((a) => {
       if (a.id !== annotationId) return a;
@@ -2885,6 +2906,7 @@ export class ScratchpadStore {
         ...a,
         ...(trimmedBody !== undefined ? { body: trimmedBody } : {}),
         updatedAt: now,
+        ...(!byAgent ? { pendingForAgent: true } : {}),
       };
       if (input.images !== undefined) {
         if (input.images.length > 0) {
@@ -2903,7 +2925,7 @@ export class ScratchpadStore {
     return this.save({
       ...existing,
       annotations,
-      revision: existing.revision + 1,
+      revision: nextRevision,
       updatedAt: now,
       userMutatedSinceAgentRead: byAgent
         ? existing.userMutatedSinceAgentRead
@@ -2931,6 +2953,7 @@ export class ScratchpadStore {
     }
 
     const now = new Date().toISOString();
+    const nextRevision = existing.revision + 1;
     let foundNote = false;
     let foundReply = false;
     const annotations = existing.annotations.map((a) => {
@@ -2953,7 +2976,11 @@ export class ScratchpadStore {
         }
         return next;
       });
-      return { ...a, replies };
+      return {
+        ...a,
+        replies,
+        ...(!byAgent ? { pendingForAgent: true } : {}),
+      };
     });
 
     if (!foundNote) {
@@ -2966,7 +2993,7 @@ export class ScratchpadStore {
     return this.save({
       ...existing,
       annotations,
-      revision: existing.revision + 1,
+      revision: nextRevision,
       updatedAt: now,
       userMutatedSinceAgentRead: byAgent
         ? existing.userMutatedSinceAgentRead
@@ -2987,6 +3014,7 @@ export class ScratchpadStore {
     if (!existing) throw new Error("Scratchpad not found for thread");
 
     const author = input.author ?? "user";
+    const nextRevision = existing.revision + 1;
     let found = false;
     const annotations = existing.annotations.map((a) => {
       if (a.id !== annotationId) return a;
@@ -3003,6 +3031,7 @@ export class ScratchpadStore {
         // Replying as user to a resolved thread reopens it (Google Docs behavior)
         resolved: author === "user" ? false : a.resolved,
         replies: [...(a.replies ?? []), reply],
+        pendingForAgent: author === "user",
       };
     });
 
@@ -3013,7 +3042,7 @@ export class ScratchpadStore {
     return this.save({
       ...existing,
       annotations,
-      revision: existing.revision + 1,
+      revision: nextRevision,
       updatedAt: new Date().toISOString(),
       userMutatedSinceAgentRead:
         author === "agent" ? existing.userMutatedSinceAgentRead : true,
@@ -3079,18 +3108,29 @@ export class ScratchpadStore {
   markAgentRead(threadId: string): ScratchpadDocument | null {
     const existing = this.get(threadId);
     if (!existing) return null;
+    const hasPendingAnnotations = existing.annotations.some(
+      (a) => a.pendingForAgent !== false,
+    );
     if (
       existing.lastAgentReadRevision === existing.revision &&
       !existing.userMutatedSinceAgentRead &&
-      (existing.pendingEdits ?? []).length === 0
+      (existing.pendingEdits ?? []).length === 0 &&
+      !hasPendingAnnotations
     ) {
       return existing;
     }
+    const annotations = hasPendingAnnotations
+      ? existing.annotations.map((a) =>
+          a.pendingForAgent !== false ? { ...a, pendingForAgent: false } : a,
+        )
+      : existing.annotations;
     return this.save({
       ...existing,
+      annotations,
       pendingEdits: [],
       lastAgentReadRevision: existing.revision,
       userMutatedSinceAgentRead: false,
+      updatedAt: new Date().toISOString(),
     });
   }
 

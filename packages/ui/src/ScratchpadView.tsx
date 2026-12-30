@@ -13,6 +13,7 @@ import {
 import { Button, Icon } from "./primitives.tsx";
 import {
   blockLabel,
+  countPendingUserUpdates,
   formatAnchorLabel,
   formatAnnotationsForChat,
   formatSingleEditForChat,
@@ -1214,10 +1215,8 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       const payload = formatAnnotationsForChat(doc, true);
       if (onSendToAgent) {
         await onSendToAgent(payload);
-        if ((doc.pendingEdits ?? []).length > 0) {
-          const cleared = await transport.clearPendingEdits(threadId);
-          if (cleared) setDoc(cleared);
-        }
+        const cleared = await transport.clearPendingEdits(threadId);
+        if (cleared) setDoc(cleared);
         onToastSuccess("Sent to agent");
       } else {
         const ok = await onCopyText(payload);
@@ -1424,6 +1423,10 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               onSave={handleSavePersonalNotes}
               onInsertToChat={onInsertToChat}
               onCopyText={onCopyText}
+              onUploadImage={async (dataUrl) => {
+                const uploaded = await transport.uploadNoteImage(threadId, dataUrl);
+                return transport.resolveNoteImageUrl(uploaded.path);
+              }}
             />
           </div>
         ) : (
@@ -1485,7 +1488,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
   const unresolvedCount = doc.annotations.filter((a) => !a.resolved).length;
   const resolvedCount = doc.annotations.length - unresolvedCount;
   const pendingEditCount = (doc.pendingEdits ?? []).length;
-  const totalPendingCount = unresolvedCount + pendingEditCount;
+  const totalPendingCount = countPendingUserUpdates(doc);
   const blockIds = new Set(doc.blocks.map((b) => b.id));
   const canvasAnnotations = doc.annotations.filter(
     (a) => a.blockId === "__canvas__",
@@ -2938,6 +2941,10 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               onSave={handleSavePersonalNotes}
               onInsertToChat={onInsertToChat}
               onCopyText={onCopyText}
+              onUploadImage={async (dataUrl) => {
+                const uploaded = await transport.uploadNoteImage(threadId, dataUrl);
+                return transport.resolveNoteImageUrl(uploaded.path);
+              }}
             />
           </div>
         ) : (

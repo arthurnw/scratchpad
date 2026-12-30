@@ -238,15 +238,48 @@ export function formatSingleEditForChat(
   return `Updated Scratchpad "${title}" — [${edit.target}] ${edit.summary}${diff}`;
 }
 
+/**
+ * Whether an annotation currently has an unsent / unread user message waiting
+ * for the agent (excludes resolved notes, agent-authored notes without a user
+ * follow-up, notes the agent already replied to, and notes already sent/read).
+ */
+export function isAnnotationPendingForAgent(
+  doc: Pick<ScratchpadDocument, "revision" | "lastAgentReadRevision">,
+  annotation: ScratchpadDocument["annotations"][number],
+): boolean {
+  if (annotation.resolved) return false;
+  if (annotation.pendingForAgent !== undefined) {
+    return annotation.pendingForAgent;
+  }
+  const replies = annotation.replies ?? [];
+  const lastAuthor =
+    replies.length > 0 ? replies[replies.length - 1].author : annotation.author;
+  if (lastAuthor !== "user") return false;
+  return (doc.lastAgentReadRevision ?? 0) < doc.revision;
+}
+
+export function getPendingAnnotationsForAgent(
+  doc: ScratchpadDocument,
+): ScratchpadDocument["annotations"] {
+  return doc.annotations.filter((a) => isAnnotationPendingForAgent(doc, a));
+}
+
+export function countPendingUserUpdates(doc: ScratchpadDocument): number {
+  return (doc.pendingEdits ?? []).length + getPendingAnnotationsForAgent(doc).length;
+}
+
 export function formatAnnotationsForChat(
   doc: ScratchpadDocument,
   onlyUnresolved = true,
 ): string {
   const blocksById = buildAllBlocksMap(doc.blocks);
-  const notes = doc.annotations.filter((a) =>
-    onlyUnresolved ? !a.resolved : true,
-  );
   const edits = doc.pendingEdits ?? [];
+  const pendingNotes = getPendingAnnotationsForAgent(doc);
+  const notes = onlyUnresolved
+    ? pendingNotes.length > 0 || edits.length > 0
+      ? pendingNotes
+      : doc.annotations.filter((a) => !a.resolved)
+    : doc.annotations;
 
   const lines: string[] = [];
   lines.push(`Updates from Scratchpad "${doc.title}":`);
@@ -524,9 +557,7 @@ export function formatPendingUserUpdatesNotice(
   doc: ScratchpadDocument,
   options?: { maxEdits?: number; maxAnnotations?: number },
 ): string | null {
-  const unresolvedUser = doc.annotations.filter(
-    (a) => !a.resolved && a.author === "user",
-  );
+  const unresolvedUser = getPendingAnnotationsForAgent(doc);
   const pendingEdits = doc.pendingEdits ?? [];
   const hasUserEdits = doc.userMutatedSinceAgentRead || pendingEdits.length > 0;
   if (!hasUserEdits && unresolvedUser.length === 0) return null;

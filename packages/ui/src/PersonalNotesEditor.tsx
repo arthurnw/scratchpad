@@ -1,9 +1,37 @@
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskItem from "@tiptap/extension-task-item";
 import TaskList from "@tiptap/extension-task-list";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, mergeAttributes, Node, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useRef, useState } from "react";
+
+const NoteImage = Node.create({
+  name: "image",
+  group: "block",
+  atom: true,
+  draggable: true,
+  addAttributes() {
+    return {
+      src: { default: null },
+      alt: { default: null },
+    };
+  },
+  parseHTML() {
+    return [{ tag: "img[src]" }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return [
+      "img",
+      mergeAttributes(
+        {
+          class:
+            "my-2 max-h-72 max-w-full rounded-md border border-border object-contain",
+        },
+        HTMLAttributes,
+      ),
+    ];
+  },
+});
 
 export interface PersonalNotesEditorProps {
   sessionId: string;
@@ -11,6 +39,7 @@ export interface PersonalNotesEditorProps {
   onSave: (html: string) => Promise<void>;
   onInsertToChat?: (text: string) => void;
   onCopyText?: (text: string) => Promise<boolean>;
+  onUploadImage?: (dataUrl: string) => Promise<string>;
 }
 
 export function PersonalNotesEditor({
@@ -19,12 +48,15 @@ export function PersonalNotesEditor({
   onSave,
   onInsertToChat,
   onCopyText,
+  onUploadImage,
 }: PersonalNotesEditorProps) {
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
   const timerRef = useRef<number | null>(null);
   const lastSavedRef = useRef<string>(initialHtml);
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
+  const onUploadImageRef = useRef(onUploadImage);
+  onUploadImageRef.current = onUploadImage;
 
   const editor = useEditor({
     extensions: [
@@ -35,9 +67,10 @@ export function PersonalNotesEditor({
       TaskItem.configure({
         nested: true,
       }),
+      NoteImage,
       Placeholder.configure({
         placeholder:
-          "Jot down ideas, backlog prompts, or personal tasks… Type # for headings, - for bullets, [] for checkboxes.",
+          "Jot down ideas, backlog prompts, or personal tasks… Type # for headings, - for bullets, [] for checkboxes, ⌘V for screenshots.",
       }),
     ],
     content: initialHtml || "",
@@ -45,6 +78,38 @@ export function PersonalNotesEditor({
       attributes: {
         class:
           "sp-personal-notes-editor min-h-[340px] outline-none text-[14px] leading-relaxed text-foreground",
+      },
+      handlePaste: (view, event) => {
+        const items = event.clipboardData?.items;
+        if (!items) return false;
+        const imageFiles: File[] = [];
+        for (const item of Array.from(items)) {
+          if (item.type.startsWith("image/")) {
+            const file = item.getAsFile();
+            if (file) imageFiles.push(file);
+          }
+        }
+        if (imageFiles.length === 0) return false;
+        event.preventDefault();
+        void (async () => {
+          for (const file of imageFiles) {
+            const dataUrl = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result ?? ""));
+              reader.onerror = () => reject(new Error("Failed to read clipboard image"));
+              reader.readAsDataURL(file);
+            });
+            if (!dataUrl) continue;
+            const src = onUploadImageRef.current
+              ? await onUploadImageRef.current(dataUrl)
+              : dataUrl;
+            const nodeType = view.state.schema.nodes.image;
+            if (!nodeType) continue;
+            const node = nodeType.create({ src, alt: "Pasted screenshot" });
+            view.dispatch(view.state.tr.replaceSelectionWith(node).scrollIntoView());
+          }
+        })();
+        return true;
       },
     },
     onUpdate: ({ editor: ed }) => {

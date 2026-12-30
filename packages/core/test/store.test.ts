@@ -10,6 +10,7 @@ import {
   slugifyFilename,
 } from "../src/export.ts";
 import {
+  countPendingUserUpdates,
   formatAnnotationsForChat,
   formatCompactOutline,
   formatPendingUserUpdatesNotice,
@@ -1442,5 +1443,57 @@ describe("ScratchpadStore", () => {
     assert.equal(note?.type === "markdown" && note.content, "User edited prose");
     const tbl = getBlock("tbl");
     assert.equal(tbl?.type === "table" && tbl.rows[0].k, "new");
+  });
+
+  it("counts only unsent user edits/annotations and clears cleanly on send or agent reply", () => {
+    const store = createStore();
+    store.setDoc("thr_send_count", {
+      title: "Send count test",
+      blocks: [{ id: "b1", type: "markdown", content: "Hello" }],
+    });
+
+    const d0 = store.get("thr_send_count")!;
+    assert.equal(countPendingUserUpdates(d0), 0);
+
+    // Agent comment does NOT count as a pending user update
+    const d1 = store.addAnnotation("thr_send_count", {
+      blockId: "b1",
+      body: "Agent observation",
+      author: "agent",
+    });
+    assert.equal(countPendingUserUpdates(d1), 0);
+
+    // User annotation counts as 1
+    const d2 = store.addAnnotation("thr_send_count", {
+      blockId: "b1",
+      body: "User question",
+      author: "user",
+    });
+    assert.equal(countPendingUserUpdates(d2), 1);
+    const userNoteId = d2.annotations.find((a) => a.author === "user")!.id;
+
+    // Agent replying to the user annotation clears its pending state (does NOT count as a user update)
+    const d3 = store.replyToAnnotation("thr_send_count", userNoteId, {
+      body: "Agent answer",
+      author: "agent",
+    });
+    assert.equal(countPendingUserUpdates(d3), 0);
+
+    // User follow-up reply counts as 1 again
+    const d4 = store.replyToAnnotation("thr_send_count", userNoteId, {
+      body: "Follow-up from user",
+      author: "user",
+    });
+    assert.equal(countPendingUserUpdates(d4), 1);
+
+    // Clicking Send (clearPendingEdits) resets count to 0 even when pendingEdits is empty
+    const d5 = store.clearPendingEdits("thr_send_count")!;
+    assert.equal(countPendingUserUpdates(d5), 0);
+
+    // Subsequent agent upsertBlock does NOT resurrect previously sent annotations
+    const d6 = store.upsertBlock("thr_send_count", {
+      block: { id: "b2", type: "markdown", content: "Updated by agent" },
+    });
+    assert.equal(countPendingUserUpdates(d6), 0);
   });
 });
