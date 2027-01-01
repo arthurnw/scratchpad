@@ -475,7 +475,9 @@ export function NotesSidebar({
           {/* Status segmented pills */}
           <div className="flex items-center justify-between gap-1">
             <div
-              className={`inline-flex rounded-md border border-border/60 bg-background p-0.5 ${
+              role="tablist"
+              aria-label="Filter notes by status"
+              className={`sp-seg ${
                 fullScreen ? "text-xs" : "text-[10px]"
               }`}
             >
@@ -489,13 +491,11 @@ export function NotesSidebar({
                 <button
                   key={tab.id}
                   type="button"
+                  role="tab"
+                  aria-selected={statusFilter === tab.id}
                   onClick={() => setStatusFilter(tab.id)}
-                  className={`rounded transition-colors ${
+                  className={`sp-seg-item ${
                     fullScreen ? "px-2.5 py-1" : "px-1.5 py-0.5"
-                  } ${
-                    statusFilter === tab.id
-                      ? "bg-primary/15 font-medium text-primary"
-                      : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   {tab.label}

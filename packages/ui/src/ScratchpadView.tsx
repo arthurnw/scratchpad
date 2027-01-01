@@ -1398,26 +1398,22 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       >
         {PersonalNotesComp && (
           <div className="flex shrink-0 items-center justify-between border-b border-border bg-card/70 px-4 py-1.5 text-xs">
-            <div className="flex items-center gap-1">
+            <div className="sp-seg" role="tablist">
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab !== "__my_notes__"}
                 onClick={() => setActiveTab("__canvas__")}
-                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-                  activeTab !== "__my_notes__"
-                    ? "bg-muted text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
+                className="sp-seg-item px-2.5 py-1"
               >
                 Canvas
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === "__my_notes__"}
                 onClick={() => setActiveTab("__my_notes__")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
-                  activeTab === "__my_notes__"
-                    ? "bg-muted text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
+                className="sp-seg-item px-2.5 py-1"
               >
                 <span>Notes</span>
                 {hasPersonalNotesContent && (
@@ -2675,7 +2671,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                       <div className="mb-1 text-[10px] leading-snug text-muted-foreground">
                         How eagerly agents split long canvases into pages
                       </div>
-                      <div className="grid grid-cols-3 gap-0.5 rounded-md border border-border/70 bg-muted/40 p-0.5">
+                      <div className="sp-seg sp-seg-grid-3 w-full" role="group" aria-label="Split into sub-tabs">
                         {(
                           [
                             { id: "compact", label: "Compact" },
@@ -2686,12 +2682,9 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                           <button
                             key={opt.id}
                             type="button"
+                            aria-pressed={pageSplitThreshold === opt.id}
                             onClick={() => selectPageSplitThreshold(opt.id)}
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
-                              pageSplitThreshold === opt.id
-                                ? "bg-background text-foreground shadow-xs"
-                                : "text-muted-foreground hover:text-foreground"
-                            }`}
+                            className="sp-seg-item px-1.5 py-0.5 text-[10px]"
                           >
                             {opt.label}
                           </button>
@@ -2857,7 +2850,10 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             isCompact ? "px-3 py-1.5" : "px-4 py-1"
           }`}
         >
-          <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
+          <div
+            className="sp-seg min-w-0 max-w-full overflow-x-auto"
+            role="tablist"
+          >
             {hasMultiplePages ? (
               pages.map((p) => {
                 const isActive = !isMyNotesTab && activePage?.id === p.id;
@@ -2878,17 +2874,15 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                   <button
                     key={p.id}
                     type="button"
+                    role="tab"
+                    aria-selected={isActive}
                     onClick={() => setActiveTab(p.id)}
                     title={
                       tooltipParts.length > 0
                         ? tooltipParts.join(", ")
                         : undefined
                     }
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
-                      isActive
-                        ? "bg-muted text-foreground"
-                        : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                    }`}
+                    className="sp-seg-item shrink-0 px-2.5 py-1"
                   >
                     <span>{p.title}</span>
                     {total > 0 && (
@@ -2902,19 +2896,32 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             ) : (
               <button
                 type="button"
+                role="tab"
+                aria-selected={!isMyNotesTab}
                 onClick={() => setActiveTab("__canvas__")}
-                className={`shrink-0 rounded-md px-2.5 py-1 font-medium transition-colors ${
-                  !isMyNotesTab
-                    ? "bg-muted text-foreground"
-                    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                }`}
+                className="sp-seg-item shrink-0 px-2.5 py-1"
               >
                 Canvas
               </button>
             )}
+            {PersonalNotesComp && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isMyNotesTab}
+                onClick={() => setActiveTab("__my_notes__")}
+                className="sp-seg-item shrink-0 px-2.5 py-1"
+                title="Private WYSIWYG scratchpad — hidden from agents"
+              >
+                <span>Notes</span>
+                {hasPersonalNotesContent && (
+                  <span className="size-1.5 rounded-full bg-primary" />
+                )}
+              </button>
+            )}
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {hasMultiplePages && (
+          {hasMultiplePages && (
+            <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
                 onClick={() => {
@@ -2927,25 +2934,8 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                 <Icon name="Maximize2" className="size-3" />
                 <span>Present</span>
               </button>
-            )}
-            {PersonalNotesComp && (
-              <button
-                type="button"
-                onClick={() => setActiveTab("__my_notes__")}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
-                  isMyNotesTab
-                    ? "bg-primary/15 text-primary"
-                    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                }`}
-                title="Private WYSIWYG scratchpad — hidden from agents"
-              >
-                <span>Notes</span>
-                {hasPersonalNotesContent && (
-                  <span className="size-1.5 rounded-full bg-primary" />
-                )}
-              </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
 

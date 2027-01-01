@@ -56,7 +56,7 @@ export function CompareBlock({
   return (
     <div className="space-y-2 rounded-lg border border-border/70 bg-card p-3 shadow-2xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-md border border-border/60 bg-background p-0.5 text-[11px]">
+        <div className="sp-seg text-[11px]" role="group" aria-label="Comparison mode">
           {(
             [
               { id: "slider", label: "Wipe" },
@@ -67,12 +67,9 @@ export function CompareBlock({
             <button
               key={m.id}
               type="button"
+              aria-pressed={mode === m.id}
               onClick={() => setMode(m.id)}
-              className={`rounded px-2 py-0.5 transition-colors ${
-                mode === m.id
-                  ? "bg-primary/15 font-medium text-primary"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
+              className="sp-seg-item px-2 py-0.5"
             >
               {m.label}
             </button>
