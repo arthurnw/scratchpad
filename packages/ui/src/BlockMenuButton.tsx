@@ -142,7 +142,7 @@ export function BlockMenuButton({
                   setOpen(false);
                   onRemoveBlock();
                 }}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-destructive/80 transition-colors hover:bg-destructive/10 hover:text-destructive"
+                className="sp-btn sp-btn-danger flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left"
               >
                 <Icon name="Trash2" className="size-3.5 shrink-0" />
                 <span>Delete block</span>

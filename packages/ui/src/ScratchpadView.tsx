@@ -2373,7 +2373,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                               ),
                             })
                           }
-                          className="flex size-5 items-center justify-center rounded border border-border bg-background text-xs text-foreground hover:bg-muted disabled:opacity-40"
+                          className="sp-btn sp-btn-tonal flex size-5 items-center justify-center rounded text-xs"
                         >
                           −
                         </button>
@@ -2400,7 +2400,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                               ),
                             })
                           }
-                          className="flex size-5 items-center justify-center rounded border border-border bg-background text-xs text-foreground hover:bg-muted disabled:opacity-40"
+                          className="sp-btn sp-btn-tonal flex size-5 items-center justify-center rounded text-xs"
                         >
                           +
                         </button>
@@ -2802,7 +2802,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                         setSettingsOpen(false);
                         void handleClear();
                       }}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-destructive transition-colors hover:bg-destructive/10"
+                      className="sp-btn sp-btn-danger flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left"
                     >
                       <Icon name="Trash2" className="size-3.5" />
                       <span>Clear scratchpad</span>

@@ -160,10 +160,10 @@ export function PersonalNotesEditor({
   const hasSelection = !editor.state.selection.empty;
 
   const btnCls = (active: boolean) =>
-    `rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+    `sp-btn rounded-md px-2 py-1 text-[11px] font-medium ${
       active
-        ? "bg-primary/15 text-primary"
-        : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+        ? "bg-primary/15 text-primary shadow-none"
+        : "sp-btn-ghost text-muted-foreground hover:text-foreground"
     }`;
 
   return (
@@ -270,7 +270,7 @@ export function PersonalNotesEditor({
           {onInsertToChat && (
             <button
               type="button"
-              className="rounded border border-border/70 bg-background px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
+              className="sp-btn sp-btn-tonal rounded-md px-2 py-0.5 text-[11px] font-medium"
               onClick={() => {
                 const text = extractSelectionOrAll();
                 if (text) onInsertToChat(text);
@@ -287,7 +287,7 @@ export function PersonalNotesEditor({
           {onCopyText && (
             <button
               type="button"
-              className="rounded border border-border/70 bg-background px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="sp-btn sp-btn-tonal rounded-md px-2 py-0.5 text-[11px] font-medium"
               onClick={() => {
                 const text = extractSelectionOrAll();
                 if (text) void onCopyText(text);

@@ -11,16 +11,11 @@ export interface SpButtonProps
 }
 
 const VARIANT_CLASSES: Record<NonNullable<SpButtonProps["variant"]>, string> = {
-  default:
-    "bg-foreground text-background hover:bg-foreground/90",
-  secondary:
-    "bg-secondary text-secondary-foreground hover:bg-secondary/80",
-  outline:
-    "border border-input bg-transparent hover:bg-muted hover:text-foreground",
-  ghost:
-    "hover:bg-muted hover:text-foreground",
-  destructive:
-    "bg-destructive text-destructive-foreground hover:bg-destructive/90",
+  default: "sp-btn sp-btn-primary font-semibold",
+  secondary: "sp-btn sp-btn-tonal",
+  outline: "sp-btn sp-btn-tonal",
+  ghost: "sp-btn sp-btn-ghost hover:text-foreground",
+  destructive: "sp-btn sp-btn-danger",
 };
 
 const SIZE_CLASSES: Record<NonNullable<SpButtonProps["size"]>, string> = {
@@ -38,7 +33,7 @@ export function Button({
   return (
     <button
       {...rest}
-      className={`inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium focus-visible:outline-none disabled:pointer-events-none ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
     />
   );
 }

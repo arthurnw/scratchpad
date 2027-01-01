@@ -382,7 +382,7 @@ export function BlockShell({
             onClick={onRemoveBlock}
             title="Delete block"
             aria-label="Delete block"
-            className={`inline-flex ${btnSize} items-center justify-center rounded text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive`}
+            className={`sp-btn inline-flex ${btnSize} items-center justify-center rounded text-muted-foreground hover:bg-[var(--sp-btn-danger-hover)] hover:text-destructive`}
           >
             <Icon name="Trash2" className={iconSize} />
           </button>

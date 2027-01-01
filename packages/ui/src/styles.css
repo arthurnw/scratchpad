@@ -373,7 +373,7 @@
   opacity: 0.72;
 }
 
-/* Soft tonal segmented controls (Option A)
+/* Soft tonal segmented controls (Option A) & soft tonal buttons (Option 1)
  * Derived strictly from Scratchpad's active theme:
  * - paper / light: always light tokens from Scratchpad's own --foreground
  * - midnight: always dark tokens from Scratchpad's own --foreground
@@ -386,12 +386,24 @@
   --sp-seg-active-shadow:
     0 0 0 1px color-mix(in srgb, var(--foreground, #1b1b18) 7%, transparent),
     0 1px 2px color-mix(in srgb, var(--foreground, #1b1b18) 6%, transparent);
+  --sp-btn-tonal-bg: color-mix(in srgb, var(--foreground, #1b1b18) 5.5%, transparent);
+  --sp-btn-tonal-hover: color-mix(in srgb, var(--foreground, #1b1b18) 9.5%, transparent);
+  --sp-btn-tonal-sheen: none;
+  --sp-btn-danger-hover: rgba(220, 38, 38, 0.1);
+  --sp-btn-primary-bg: var(--foreground, #1b1b18);
+  --sp-btn-primary-text: var(--background, #ffffff);
 }
 
 [data-scratchpad-root="midnight"] {
   --sp-seg-track-bg: color-mix(in srgb, var(--foreground, #f4f4f1) 4.8%, transparent);
   --sp-seg-active-bg: color-mix(in srgb, var(--foreground, #f4f4f1) 12%, transparent);
   --sp-seg-active-shadow: inset 0 0.5px 0 color-mix(in srgb, var(--foreground, #f4f4f1) 14%, transparent);
+  --sp-btn-tonal-bg: color-mix(in srgb, var(--foreground, #f4f4f1) 7.5%, transparent);
+  --sp-btn-tonal-hover: color-mix(in srgb, var(--foreground, #f4f4f1) 12.5%, transparent);
+  --sp-btn-tonal-sheen: inset 0 0.5px 0 color-mix(in srgb, var(--foreground, #f4f4f1) 11%, transparent);
+  --sp-btn-danger-hover: rgba(248, 113, 113, 0.16);
+  --sp-btn-primary-bg: var(--foreground, #f4f4f1);
+  --sp-btn-primary-text: var(--background, #141413);
 }
 
 [data-scratchpad-root="match"] {
@@ -400,12 +412,24 @@
   --sp-seg-active-shadow:
     0 0 0 1px color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #1b1b18)) 7%, transparent),
     0 1px 2px color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #1b1b18)) 6%, transparent);
+  --sp-btn-tonal-bg: color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #1b1b18)) 5.5%, transparent);
+  --sp-btn-tonal-hover: color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #1b1b18)) 9.5%, transparent);
+  --sp-btn-tonal-sheen: none;
+  --sp-btn-danger-hover: rgba(220, 38, 38, 0.1);
+  --sp-btn-primary-bg: var(--semantic-color-background-fill-inverse, var(--foreground, #1b1b18));
+  --sp-btn-primary-text: var(--semantic-color-text-on-inverse-fill, var(--background, #ffffff));
 }
 
 :root[data-color-scheme="dark"] [data-scratchpad-root="match"] {
   --sp-seg-track-bg: color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 4.8%, transparent);
   --sp-seg-active-bg: color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 12%, transparent);
   --sp-seg-active-shadow: inset 0 0.5px 0 color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 14%, transparent);
+  --sp-btn-tonal-bg: color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 7.5%, transparent);
+  --sp-btn-tonal-hover: color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 12.5%, transparent);
+  --sp-btn-tonal-sheen: inset 0 0.5px 0 color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 11%, transparent);
+  --sp-btn-danger-hover: rgba(248, 113, 113, 0.16);
+  --sp-btn-primary-bg: var(--semantic-color-background-fill-inverse, var(--foreground, #f4f4f1));
+  --sp-btn-primary-text: var(--semantic-color-text-on-inverse-fill, var(--background, #141413));
 }
 
 @media (prefers-color-scheme: dark) {
@@ -413,6 +437,100 @@
     --sp-seg-track-bg: color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 4.8%, transparent);
     --sp-seg-active-bg: color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 12%, transparent);
     --sp-seg-active-shadow: inset 0 0.5px 0 color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 14%, transparent);
+    --sp-btn-tonal-bg: color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 7.5%, transparent);
+    --sp-btn-tonal-hover: color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 12.5%, transparent);
+    --sp-btn-tonal-sheen: inset 0 0.5px 0 color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 11%, transparent);
+    --sp-btn-danger-hover: rgba(248, 113, 113, 0.16);
+    --sp-btn-primary-bg: var(--semantic-color-background-fill-inverse, var(--foreground, #f4f4f1));
+    --sp-btn-primary-text: var(--semantic-color-text-on-inverse-fill, var(--background, #141413));
+  }
+}
+
+/* Soft tonal buttons (Option 1) */
+[data-scratchpad-root] .sp-btn {
+  border: none;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+
+[data-scratchpad-root] .sp-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+[data-scratchpad-root] .sp-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+[data-scratchpad-root] .sp-btn:focus-visible {
+  outline: 2px solid var(--semantic-color-focus-halo, var(--ring));
+  outline-offset: 1px;
+}
+
+[data-scratchpad-root] .sp-btn-primary {
+  background: var(--sp-btn-primary-bg);
+  color: var(--sp-btn-primary-text);
+  box-shadow: none;
+}
+
+@media (hover: hover) {
+  [data-scratchpad-root] .sp-btn-primary:hover:not(:disabled) {
+    opacity: 0.9;
+  }
+}
+
+[data-scratchpad-root] .sp-btn-tonal {
+  background: var(--sp-btn-tonal-bg);
+  color: var(--foreground);
+  box-shadow: var(--sp-btn-tonal-sheen);
+}
+
+@media (hover: hover) {
+  [data-scratchpad-root] .sp-btn-tonal:hover:not(:disabled) {
+    background: var(--sp-btn-tonal-hover);
+  }
+}
+
+[data-scratchpad-root] .sp-btn-ghost {
+  background: transparent;
+  box-shadow: none;
+}
+
+@media (hover: hover) {
+  [data-scratchpad-root] .sp-btn-ghost:hover:not(:disabled) {
+    background: var(--sp-btn-tonal-bg);
+  }
+}
+
+[data-scratchpad-root] .sp-btn-ghost:active:not(:disabled) {
+  background: var(--sp-btn-tonal-hover);
+}
+
+[data-scratchpad-root] .sp-btn-danger {
+  background: transparent;
+  color: var(--destructive);
+  box-shadow: none;
+}
+
+@media (hover: hover) {
+  [data-scratchpad-root] .sp-btn-danger:hover:not(:disabled) {
+    background: var(--sp-btn-danger-hover);
+    color: var(--destructive);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-scratchpad-root] .sp-btn {
+    transition: none;
+  }
+}
+
+@media (pointer: coarse) {
+  [data-scratchpad-root] .sp-btn:not(.sp-hover-action) {
+    min-height: 36px;
   }
 }
 
