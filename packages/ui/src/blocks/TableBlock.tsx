@@ -314,7 +314,7 @@ export function TableBlock({
                               });
                               onUpdateColumns(nextCols, nextRows);
                             }}
-                            className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/col:opacity-100"
+                            className="sp-hover-action rounded p-0.5 text-muted-foreground opacity-70 transition-opacity hover:text-destructive focus-visible:opacity-100 sm:opacity-0 sm:group-hover/col:opacity-100"
                           >
                             <Icon name="X" className="size-2.5" />
                           </button>
@@ -598,7 +598,7 @@ export function TableBlock({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="size-6 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+                          className="sp-hover-action size-6 text-muted-foreground opacity-70 transition-opacity hover:text-destructive focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
                           aria-label={`Delete row ${originalIndex + 1}`}
                           onClick={() =>
                             onEditRows({ kind: "remove", rowIndex: originalIndex })
@@ -611,7 +611,7 @@ export function TableBlock({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="size-6 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
+                        className="sp-hover-action size-6 text-muted-foreground opacity-70 transition-opacity hover:text-foreground focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
                         aria-label="Note on this row"
                         onClick={() =>
                           onAnnotate({

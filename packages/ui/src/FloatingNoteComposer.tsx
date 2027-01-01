@@ -82,10 +82,10 @@ export function FloatingNoteComposer({
   }, [request, threadId, transport]);
 
   // Clamp floating card cleanly within the viewport near the selection/click
-  const cardW = 340;
-  const cardH = 210;
   const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
   const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+  const cardW = Math.min(340, Math.max(240, vw - 24));
+  const cardH = 210;
   const rawX = request.point ? request.point.x - cardW / 2 : vw - cardW - 24;
   const rawY = request.point ? request.point.y + 12 : 84;
   const left = Math.max(12, Math.min(vw - cardW - 12, rawX));

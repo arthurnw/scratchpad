@@ -607,7 +607,7 @@ export function AnnotationThread({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                className="size-5 shrink-0 opacity-0 transition-opacity group-hover/reply:opacity-100 focus-visible:opacity-100"
+                                className="sp-hover-action size-5 shrink-0 opacity-70 transition-opacity focus-visible:opacity-100 sm:opacity-0 sm:group-hover/reply:opacity-100"
                                 aria-label="Edit reply"
                                 onClick={() =>
                                   startEditReply(

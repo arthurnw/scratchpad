@@ -425,8 +425,8 @@ export function BlockShell({
       >
         {isFrameless && (
           <div
-            className={`mb-0.5 flex items-center justify-between gap-2 transition-opacity group-hover/block:opacity-100 focus-within:opacity-100 ${
-              editMode ? "opacity-60" : "opacity-0"
+            className={`sp-hover-action mb-0.5 flex items-center justify-between gap-2 transition-opacity focus-within:opacity-100 sm:group-hover/block:opacity-100 ${
+              editMode ? "opacity-70" : "opacity-70 sm:opacity-0"
             }`}
           >
             <div className="flex items-center gap-1">
@@ -541,7 +541,7 @@ export function BlockShell({
         )}
 
         {!showTopRow && !isFrameless && !hasInternalNoteButton && !collapsed && (
-          <div className="mt-1 flex justify-end opacity-0 transition-opacity group-hover/block:opacity-100 focus-within:opacity-100">
+          <div className="sp-hover-action mt-1 flex justify-end opacity-70 transition-opacity focus-within:opacity-100 sm:opacity-0 sm:group-hover/block:opacity-100">
             <Button
               type="button"
               variant="ghost"

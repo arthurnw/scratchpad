@@ -235,7 +235,7 @@ export function TimelineBlock({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/ev:opacity-100"
+                        className="sp-hover-action size-6 shrink-0 text-muted-foreground opacity-70 transition-opacity hover:text-destructive focus-visible:opacity-100 sm:opacity-0 sm:group-hover/ev:opacity-100"
                         aria-label={`Remove ${ev.title}`}
                         onClick={() => removeEvent(ev.id)}
                       >
@@ -246,7 +246,7 @@ export function TimelineBlock({
                       type="button"
                       variant="ghost"
                       size="icon"
-                      className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/ev:opacity-100"
+                      className="sp-hover-action size-6 shrink-0 text-muted-foreground opacity-70 transition-opacity hover:text-foreground focus-visible:opacity-100 sm:opacity-0 sm:group-hover/ev:opacity-100"
                       aria-label={`Note on ${ev.title}`}
                       onClick={() => onAnnotate(evAnchor)}
                     >

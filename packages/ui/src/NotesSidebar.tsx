@@ -44,6 +44,8 @@ interface NotesSidebarProps {
   focusedAnnotationIds?: string[];
   onHoverAnnotations?: (ids: string[]) => void;
   onClose: () => void;
+  /** Render full-width / full-height over the canvas (mobile & narrow containers). */
+  fullScreen?: boolean;
 }
 
 function sameImages(a: string[] | undefined, b: string[]): boolean {
@@ -77,6 +79,7 @@ export function NotesSidebar({
   focusedAnnotationIds,
   onHoverAnnotations,
   onClose,
+  fullScreen = false,
 }: NotesSidebarProps) {
   const { transport, onToastError } = useScratchpadAdapter();
 
@@ -369,78 +372,113 @@ export function NotesSidebar({
 
   return (
     <aside
-      style={{ width }}
-      className="relative flex h-full shrink-0 flex-col border-l border-border bg-card/70 text-card-foreground"
+      style={fullScreen ? undefined : { width }}
+      className={
+        fullScreen
+          ? "absolute inset-0 z-30 flex h-full w-full flex-col bg-background text-foreground"
+          : "relative flex h-full shrink-0 flex-col border-l border-border bg-card/70 text-card-foreground"
+      }
     >
-      {/* Drag-to-resize handle on the left edge */}
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize notes rail"
-        onMouseDown={startResize}
-        className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize transition-colors hover:bg-primary/30 active:bg-primary/50"
-      />
+      {/* Drag-to-resize handle on the left edge (desktop side rail only) */}
+      {!fullScreen && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize notes rail"
+          onMouseDown={startResize}
+          className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize transition-colors hover:bg-primary/30 active:bg-primary/50"
+        />
+      )}
 
       {/* Rail header */}
-      <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <Icon name="MessageSquare" className="size-3.5 text-primary" />
-          <span>Notes ({openCount})</span>
-        </div>
+      <div
+        className={`flex items-center justify-between gap-2 border-b border-border/60 px-3 ${
+          fullScreen ? "bg-card/80 py-2.5" : "py-2"
+        }`}
+      >
+        {fullScreen ? (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back to canvas"
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-1.5 -ml-1.5 text-sm font-semibold text-foreground transition-colors hover:bg-muted/70 active:bg-muted"
+          >
+            <Icon name="ChevronLeft" fallback="ArrowLeft" className="size-4 text-muted-foreground" />
+            <Icon name="MessageSquare" className="size-3.5 text-primary" />
+            <span>Notes ({openCount})</span>
+          </button>
+        ) : (
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+            <Icon name="MessageSquare" className="size-3.5 text-primary" />
+            <span>Notes ({openCount})</span>
+          </div>
+        )}
         <div className="flex items-center gap-1">
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="size-6"
+            className={fullScreen ? "size-8" : "size-6"}
             aria-label="Add document note"
             onClick={(e) => onAddDocumentNote({ x: e.clientX, y: e.clientY })}
           >
-            <Icon name="MessageSquarePlus" className="size-3.5" />
+            <Icon name="MessageSquarePlus" className={fullScreen ? "size-4" : "size-3.5"} />
           </Button>
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="size-6"
+            className={fullScreen ? "size-8" : "size-6"}
             aria-label="Close notes sidebar"
             onClick={onClose}
           >
-            <Icon name="X" className="size-3" />
+            <Icon name="X" className={fullScreen ? "size-4" : "size-3"} />
           </Button>
         </div>
       </div>
 
       {/* Search, filter & sort controls */}
       {annotations.length > 0 && (
-        <div className="space-y-1.5 border-b border-border/50 bg-muted/20 px-2.5 py-2">
+        <div
+          className={`border-b border-border/50 bg-muted/20 ${
+            fullScreen ? "space-y-2 px-3 py-2.5" : "space-y-1.5 px-2.5 py-2"
+          }`}
+        >
           <div className="relative">
             <Icon
               name="Search"
-              className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground"
+              className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-muted-foreground ${
+                fullScreen ? "left-2.5 size-3.5" : "left-2 size-3"
+              }`}
             />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search notes…"
-              className="h-6 w-full rounded border border-input bg-background pl-6 pr-5 text-[11px] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+              className={`w-full rounded border border-input bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring ${
+                fullScreen ? "h-8 pl-8 pr-7 text-xs" : "h-6 pl-6 pr-5 text-[11px]"
+              }`}
             />
             {search && (
               <button
                 type="button"
                 aria-label="Clear search"
                 onClick={() => setSearch("")}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               >
-                <Icon name="X" className="size-3" />
+                <Icon name="X" className={fullScreen ? "size-3.5" : "size-3"} />
               </button>
             )}
           </div>
 
           {/* Status segmented pills */}
           <div className="flex items-center justify-between gap-1">
-            <div className="inline-flex rounded-md border border-border/60 bg-background p-0.5 text-[10px]">
+            <div
+              className={`inline-flex rounded-md border border-border/60 bg-background p-0.5 ${
+                fullScreen ? "text-xs" : "text-[10px]"
+              }`}
+            >
               {(
                 [
                   { id: "open", label: `Open (${openCount})` },
@@ -452,7 +490,9 @@ export function NotesSidebar({
                   key={tab.id}
                   type="button"
                   onClick={() => setStatusFilter(tab.id)}
-                  className={`rounded px-1.5 py-0.5 transition-colors ${
+                  className={`rounded transition-colors ${
+                    fullScreen ? "px-2.5 py-1" : "px-1.5 py-0.5"
+                  } ${
                     statusFilter === tab.id
                       ? "bg-primary/15 font-medium text-primary"
                       : "text-muted-foreground hover:text-foreground"
@@ -465,12 +505,14 @@ export function NotesSidebar({
           </div>
 
           {/* Author, Block, Sort selects in a clean aligned grid */}
-          <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+          <div className={`grid grid-cols-2 gap-1.5 ${fullScreen ? "text-xs" : "text-[10px]"}`}>
             <select
               aria-label="Filter by author"
               value={authorFilter}
               onChange={(e) => setAuthorFilter(e.target.value as AuthorFilter)}
-              className="h-6 w-full rounded border border-input bg-background px-1.5 text-[11px] text-foreground focus:outline-none"
+              className={`w-full rounded border border-input bg-background px-2 text-foreground focus:outline-none ${
+                fullScreen ? "h-8 text-xs" : "h-6 px-1.5 text-[11px]"
+              }`}
             >
               <option value="all">All authors</option>
               <option value="user">You</option>
@@ -481,7 +523,9 @@ export function NotesSidebar({
               aria-label="Sort notes"
               value={sortMode}
               onChange={(e) => setSortMode(e.target.value as SortMode)}
-              className="h-6 w-full rounded border border-input bg-background px-1.5 text-[11px] text-foreground focus:outline-none"
+              className={`w-full rounded border border-input bg-background px-2 text-foreground focus:outline-none ${
+                fullScreen ? "h-8 text-xs" : "h-6 px-1.5 text-[11px]"
+              }`}
             >
               <option value="document">Doc order</option>
               <option value="newest">Newest</option>
@@ -493,7 +537,9 @@ export function NotesSidebar({
                 aria-label="Filter by block"
                 value={blockFilter}
                 onChange={(e) => setBlockFilter(e.target.value)}
-                className="col-span-2 h-6 w-full truncate rounded border border-input bg-background px-1.5 text-[11px] text-foreground focus:outline-none"
+                className={`col-span-2 w-full truncate rounded border border-input bg-background px-2 text-foreground focus:outline-none ${
+                  fullScreen ? "h-8 text-xs" : "h-6 px-1.5 text-[11px]"
+                }`}
               >
                 <option value="all">All blocks</option>
                 {distinctBlockIds.map((id) => (
@@ -564,7 +610,10 @@ export function NotesSidebar({
                   <div className="mb-1 flex items-start justify-between gap-1">
                     <button
                       type="button"
-                      onClick={() => onJumpToBlock(note.blockId, note.anchor)}
+                      onClick={() => {
+                        onJumpToBlock(note.blockId, note.anchor);
+                        if (fullScreen) onClose();
+                      }}
                       className="min-w-0 flex-1 text-left"
                     >
                       <div className="flex items-center gap-1.5">
@@ -588,41 +637,45 @@ export function NotesSidebar({
                         </div>
                       )}
                     </button>
-                    <div className="flex shrink-0 items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100">
+                    <div
+                      className={`flex shrink-0 items-center gap-0.5 transition-opacity group-hover:opacity-100 ${
+                        fullScreen ? "opacity-100" : "opacity-60"
+                      }`}
+                    >
                       {onEdit && note.author === "user" && !isEditingNote && (
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="size-5"
+                          className={fullScreen ? "size-7" : "size-5"}
                           aria-label="Edit note"
                           onClick={() => startEditNote(note)}
                         >
-                          <Icon name="Pencil" className="size-3" />
+                          <Icon name="Pencil" className={fullScreen ? "size-3.5" : "size-3"} />
                         </Button>
                       )}
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="size-5"
+                        className={fullScreen ? "size-7" : "size-5"}
                         aria-label={note.resolved ? "Reopen note" : "Resolve note"}
                         onClick={() => onResolve(note.id, !note.resolved)}
                       >
                         <Icon
                           name={note.resolved ? "RotateCcw" : "Check"}
-                          className="size-3"
+                          className={fullScreen ? "size-3.5" : "size-3"}
                         />
                       </Button>
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="size-5 text-muted-foreground hover:text-destructive"
+                        className={`${fullScreen ? "size-7" : "size-5"} text-muted-foreground hover:text-destructive`}
                         aria-label="Delete note"
                         onClick={() => onDelete(note.id)}
                       >
-                        <Icon name="Trash2" className="size-3" />
+                        <Icon name="Trash2" className={fullScreen ? "size-3.5" : "size-3"} />
                       </Button>
                     </div>
                   </div>
@@ -785,7 +838,11 @@ export function NotesSidebar({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
-                                  className="size-4 opacity-0 transition-opacity group-hover/reply:opacity-100 focus-visible:opacity-100"
+                                  className={`sp-hover-action transition-opacity focus-visible:opacity-100 ${
+                                    fullScreen
+                                      ? "size-6 opacity-75"
+                                      : "size-4 opacity-70 sm:opacity-0 sm:group-hover/reply:opacity-100"
+                                  }`}
                                   aria-label="Edit reply"
                                   onClick={() =>
                                     startEditReply(
@@ -1026,7 +1083,9 @@ export function NotesSidebar({
                         setReplyDraft("");
                         setReplyImages([]);
                       }}
-                      className="block w-full rounded px-1.5 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                      className={`block w-full rounded px-1.5 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground ${
+                        fullScreen ? "py-1.5 text-xs" : "py-1 text-[11px]"
+                      }`}
                     >
                       {note.resolved ? "Reply to reopen…" : "Reply…"}
                     </button>

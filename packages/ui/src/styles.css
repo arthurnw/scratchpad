@@ -368,6 +368,22 @@
   margin: 0.6rem 0;
 }
 
+/* Touch / no-hover devices & compact narrow containers: keep hover-revealed item actions visible */
+[data-scratchpad-compact="true"] .sp-hover-action {
+  opacity: 0.72;
+}
+
+@media (hover: none), (pointer: coarse) {
+  [data-scratchpad-root] .sp-hover-action {
+    opacity: 0.72 !important;
+  }
+
+  [data-scratchpad-root] .sp-hover-action:active,
+  [data-scratchpad-root] .sp-hover-action:focus-visible {
+    opacity: 1 !important;
+  }
+}
+
 /* Clean print / PDF output */
 @media print {
   [data-scratchpad-root] header,

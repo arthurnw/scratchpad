@@ -222,7 +222,7 @@ function ChoiceQuestionCard({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-6 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/q:opacity-100"
+            className="sp-hover-action size-6 text-muted-foreground opacity-70 transition-opacity hover:text-foreground focus-visible:opacity-100 sm:opacity-0 sm:group-hover/q:opacity-100"
             aria-label={`Note on ${question.question}`}
             onClick={() => onAnnotate(questionAnchor)}
           >

@@ -206,7 +206,7 @@ export function DecisionBlock({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-6 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
+                    className="sp-hover-action size-6 text-muted-foreground opacity-70 transition-opacity hover:text-foreground focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
                     aria-label="Note on this option"
                     onClick={() =>
                       onAnnotate({

@@ -313,7 +313,7 @@ export function BoardBlock({
                     aria-label={`Remove column ${col.title}`}
                     title={`Remove column ${col.title}`}
                     onClick={() => removeColumn(col.id)}
-                    className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/bcol:opacity-100"
+                    className="sp-hover-action rounded p-0.5 text-muted-foreground opacity-70 transition-opacity hover:text-destructive focus-visible:opacity-100 sm:opacity-0 sm:group-hover/bcol:opacity-100"
                   >
                     <Icon name="X" className="size-3" />
                   </button>
@@ -459,7 +459,7 @@ export function BoardBlock({
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="size-5 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/card:opacity-100"
+                              className="sp-hover-action size-5 shrink-0 text-muted-foreground opacity-70 transition-opacity hover:text-destructive focus-visible:opacity-100 sm:opacity-0 sm:group-hover/card:opacity-100"
                               aria-label={`Remove ${card.title}`}
                               onClick={() => removeCard(col.id, card.id)}
                             >
@@ -470,7 +470,7 @@ export function BoardBlock({
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="size-5 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/card:opacity-100"
+                            className="sp-hover-action size-5 shrink-0 text-muted-foreground opacity-70 transition-opacity hover:text-foreground focus-visible:opacity-100 sm:opacity-0 sm:group-hover/card:opacity-100"
                             aria-label={`Note on ${card.title}`}
                             onClick={() => onAnnotate(cardAnchor)}
                           >
@@ -498,7 +498,7 @@ export function BoardBlock({
                       )}
                     </div>
                     {(prevCol || nextCol) && (
-                      <div className="flex items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover/card:opacity-100">
+                      <div className="sp-hover-action flex items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover/card:opacity-100">
                         {prevCol && (
                           <Button
                             type="button"

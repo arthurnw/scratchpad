@@ -131,7 +131,7 @@ export function BlockInsertDivider({
         onClick={onToggle}
         aria-label="Insert block here"
         title="Insert block here"
-        className="absolute inline-flex size-5 items-center justify-center rounded-full border border-border/80 bg-card text-muted-foreground opacity-0 shadow-2xs transition-all hover:border-primary/50 hover:text-foreground group-hover/insert:opacity-100 focus:opacity-100"
+        className="sp-hover-action absolute inline-flex size-5 items-center justify-center rounded-full border border-border/80 bg-card text-muted-foreground opacity-75 shadow-2xs transition-all hover:border-primary/50 hover:text-foreground focus:opacity-100 sm:opacity-0 sm:group-hover/insert:opacity-100"
       >
         <Icon name="Plus" className="size-3" />
       </button>

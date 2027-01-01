@@ -92,7 +92,7 @@ export function MetricsBlock({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-5 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/metric:opacity-100"
+                    className="sp-hover-action size-5 shrink-0 text-muted-foreground opacity-70 transition-opacity hover:text-foreground focus-visible:opacity-100 sm:opacity-0 sm:group-hover/metric:opacity-100"
                     aria-label={`Note on ${item.label}`}
                     onClick={() => onAnnotate(itemAnchor)}
                   >

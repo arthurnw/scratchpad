@@ -169,7 +169,7 @@ export function PersonalNotesEditor({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Compact Notion-style formatting bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/20 px-4 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/20 px-3 py-1.5 sm:px-4">
         <div className="flex flex-wrap items-center gap-0.5">
           <button
             type="button"
@@ -256,7 +256,11 @@ export function PersonalNotesEditor({
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-[10px] text-muted-foreground">
+          <span
+            className={`text-[10px] text-muted-foreground ${
+              saveState === "idle" ? "hidden sm:inline" : ""
+            }`}
+          >
             {saveState === "saving"
               ? "Saving…"
               : saveState === "saved"
@@ -297,7 +301,7 @@ export function PersonalNotesEditor({
       </div>
 
       {/* Editor surface */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-6 sm:py-5">
         <div className="mx-auto max-w-3xl">
           <EditorContent editor={editor} />
         </div>

@@ -249,7 +249,7 @@ export function AcceptanceBlock({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/acc:opacity-100"
+                    className="sp-hover-action size-6 shrink-0 text-muted-foreground opacity-70 transition-opacity hover:text-destructive focus-visible:opacity-100 sm:opacity-0 sm:group-hover/acc:opacity-100"
                     aria-label={`Remove ${item.criterion}`}
                     onClick={() => removeItem(item.id)}
                   >
@@ -260,7 +260,7 @@ export function AcceptanceBlock({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-6 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/acc:opacity-100"
+                  className="sp-hover-action size-6 shrink-0 text-muted-foreground opacity-70 transition-opacity hover:text-foreground focus-visible:opacity-100 sm:opacity-0 sm:group-hover/acc:opacity-100"
                   aria-label={`Note on ${item.criterion}`}
                   onClick={() => onAnnotate(itemAnchor)}
                 >

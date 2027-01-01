@@ -238,9 +238,29 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
       updatedAt: string;
     }>
   >([]);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [isCompact, setIsCompact] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth < 640 : false,
+  );
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(
     DEFAULT_PREFS.sidebarOpen,
   );
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const update = (width: number) => {
+      if (width > 0) setIsCompact(width < 640);
+    };
+    update(el.getBoundingClientRect().width);
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        update(entry.contentRect.width);
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsRef = useRef<HTMLDivElement>(null);
   const [addBlockOpen, setAddBlockOpen] = useState(false);
@@ -1958,8 +1978,10 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
 
   return (
     <div
+      ref={rootRef}
       data-scratchpad-root={themeId}
       data-scratchpad-present={presentMode ? "true" : "false"}
+      data-scratchpad-compact={isCompact ? "true" : "false"}
       style={rootStyle}
       onMouseDownCapture={(e) => {
         lastPointerRef.current = { x: e.clientX, y: e.clientY, ts: Date.now() };
@@ -1984,19 +2006,35 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
 
       {/* Header bar */}
       {!presentMode && (
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card/80 px-4 py-2.5">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h2 className="scratchpad-doc-title truncate text-base font-semibold text-foreground">
+      <header
+        className={
+          isCompact
+            ? "flex shrink-0 flex-col gap-1.5 border-b border-border bg-card/80 px-3 py-2"
+            : "flex shrink-0 items-center justify-between gap-2 border-b border-border bg-card/80 px-4 py-2.5"
+        }
+      >
+        <div
+          className={
+            isCompact
+              ? "flex min-w-0 items-center justify-between gap-2"
+              : "min-w-0 flex-1 overflow-hidden"
+          }
+        >
+          <div className={isCompact ? "min-w-0 flex-1" : "flex min-w-0 items-center gap-2"}>
+            <h2
+              className={`scratchpad-doc-title min-w-0 truncate font-semibold text-foreground ${
+                isCompact ? "text-sm leading-tight" : "text-base"
+              }`}
+            >
               {doc.title}
             </h2>
-            {pendingEditCount > 0 && (
+            {!isCompact && pendingEditCount > 0 && (
               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
                 <PencilSvg className="size-2.5" />
                 {pendingEditCount} {pendingEditCount === 1 ? "edit" : "edits"}
               </span>
             )}
-            {unresolvedCount > 0 && (
+            {!isCompact && unresolvedCount > 0 && (
               <button
                 type="button"
                 onClick={() => {
@@ -2021,15 +2059,62 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                 {unresolvedCount} {unresolvedCount === 1 ? "note" : "notes"}
               </button>
             )}
+            {isCompact && doc.subtitle && (
+              <p className="truncate text-[11px] text-muted-foreground">
+                {doc.subtitle}
+              </p>
+            )}
           </div>
-          {doc.subtitle && (
+          {isCompact && (pendingEditCount > 0 || unresolvedCount > 0) && (
+            <div className="flex shrink-0 items-center gap-1">
+              {pendingEditCount > 0 && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                  <PencilSvg className="size-2.5" />
+                  {pendingEditCount} {pendingEditCount === 1 ? "edit" : "edits"}
+                </span>
+              )}
+              {unresolvedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (annotationMode === "sidebar") {
+                      updateSidebarOpen((v) => !v);
+                      return;
+                    }
+                    const openNotes = doc.annotations.filter((a) => !a.resolved);
+                    if (openNotes.length === 0) return;
+                    const target = openNotes[noteJumpIndex % openNotes.length];
+                    setNoteJumpIndex((i) => (i + 1) % openNotes.length);
+                    handleJumpToBlock(target.blockId);
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary transition hover:bg-primary/25"
+                  title={
+                    annotationMode === "sidebar"
+                      ? "Open notes"
+                      : "Jump to next unresolved note"
+                  }
+                >
+                  <Icon name="MessageSquare" className="size-3" />
+                  {unresolvedCount} {unresolvedCount === 1 ? "note" : "notes"}
+                </button>
+              )}
+            </div>
+          )}
+          {!isCompact && doc.subtitle && (
             <p className="truncate text-xs text-muted-foreground">
               {doc.subtitle}
             </p>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div
+          className={
+            isCompact
+              ? "flex flex-wrap items-center justify-between gap-1.5"
+              : "flex shrink-0 items-center gap-1"
+          }
+        >
+          <div className={isCompact ? "flex items-center gap-0.5" : "contents"}>
           {/* Drag-a-box area annotation toggle */}
           {!isMyNotesTab && (
             <Button
@@ -2086,7 +2171,13 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                 <Icon name="Plus" className="size-3.5" />
               </Button>
               {addBlockOpen && (
-                <div className="absolute right-0 top-8 z-50 w-56 rounded-lg border border-border bg-card p-1 text-xs text-card-foreground shadow-lg">
+                <div
+                  className={
+                    isCompact
+                      ? "fixed inset-x-3 bottom-3 z-50 max-h-[75vh] overflow-y-auto rounded-lg border border-border bg-card p-1.5 text-xs text-card-foreground shadow-xl"
+                      : "absolute right-0 top-8 z-50 w-56 rounded-lg border border-border bg-card p-1 text-xs text-card-foreground shadow-lg"
+                  }
+                >
                   <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                     Add block{activePage ? ` to ${activePage.title}` : ""}
                   </div>
@@ -2174,7 +2265,13 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             </Button>
 
             {settingsOpen && (
-              <div className="absolute right-0 top-8 z-50 w-64 rounded-lg border border-border bg-card p-1.5 text-xs text-card-foreground shadow-lg">
+              <div
+                className={
+                  isCompact
+                    ? "fixed inset-x-3 bottom-3 z-50 max-h-[75vh] overflow-y-auto rounded-lg border border-border bg-card p-2 text-xs text-card-foreground shadow-xl"
+                    : "absolute right-0 top-8 z-50 w-64 rounded-lg border border-border bg-card p-1.5 text-xs text-card-foreground shadow-lg"
+                }
+              >
                 {settingsView === "help" ? (
                   <div className="max-h-[70vh] overflow-y-auto px-1 pb-1">
                     <button
@@ -2722,8 +2819,10 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               </div>
             )}
           </div>
+          </div>
 
           {/* Always-visible Insert & Send actions */}
+          <div className={isCompact ? "flex shrink-0 items-center gap-1" : "contents"}>
           <Button
             type="button"
             variant="outline"
@@ -2746,13 +2845,18 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             <Icon name="ArrowUp" className="size-3" />
             Send{totalPendingCount > 0 ? ` (${totalPendingCount})` : ""}
           </Button>
+          </div>
         </div>
       </header>
       )}
 
       {/* Sub-tabs bar (agent pages + private My Notes pad) */}
       {!presentMode && (hasMultiplePages || PersonalNotesComp) && (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-card/50 px-4 py-1 text-xs">
+        <div
+          className={`flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-card/50 text-xs ${
+            isCompact ? "px-3 py-1.5" : "px-4 py-1"
+          }`}
+        >
           <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
             {hasMultiplePages ? (
               pages.map((p) => {
@@ -2932,7 +3036,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
           onPinClick: handlePinClick,
         }}
       >
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {isMyNotesTab && PersonalNotesComp ? (
           <div className="min-h-0 flex-1 overflow-hidden">
             <PersonalNotesComp
@@ -2976,8 +3080,10 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                   ref={canvasContentRef}
                   className={
                     presentMode
-                      ? "relative mx-auto max-w-3xl space-y-6 px-8 py-8"
-                      : "relative mx-auto max-w-4xl space-y-5 px-5 py-4"
+                      ? "relative mx-auto max-w-3xl space-y-6 px-4 py-6 sm:px-8 sm:py-8"
+                      : isCompact
+                        ? "relative mx-auto max-w-4xl space-y-4 px-3 py-3"
+                        : "relative mx-auto max-w-4xl space-y-5 px-5 py-4"
                   }
                 >
             {presentMode && (
@@ -3132,10 +3238,14 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
               }}
               className={
                 presentMode
-                  ? "relative mx-auto max-w-3xl space-y-5 px-8 py-8"
-                  : editMode
-                    ? "relative mx-auto max-w-4xl space-y-1.5 px-5 py-3"
-                    : "relative mx-auto max-w-4xl space-y-4 px-5 py-4"
+                  ? "relative mx-auto max-w-3xl space-y-5 px-4 py-6 sm:px-8 sm:py-8"
+                  : isCompact
+                    ? editMode
+                      ? "relative mx-auto max-w-4xl space-y-1.5 px-3 py-2.5"
+                      : "relative mx-auto max-w-4xl space-y-3.5 px-3 py-3"
+                    : editMode
+                      ? "relative mx-auto max-w-4xl space-y-1.5 px-5 py-3"
+                      : "relative mx-auto max-w-4xl space-y-4 px-5 py-4"
               }
             >
             {dropSlot?.kind === "band" && dropSlot.bandBoundary === 0 && (
@@ -3188,7 +3298,11 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
                   ) : (
                     <div
                       data-scratchpad-band={bandIdx}
-                      className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+                      className={
+                        isCompact
+                          ? "grid grid-cols-1 gap-3"
+                          : "grid grid-cols-1 gap-3 sm:grid-cols-2"
+                      }
                     >
                       {(["left", "right"] as const).map((col) => {
                         const colBlocks =
@@ -3358,6 +3472,7 @@ export function ScratchpadView({ threadId, headerActions }: ScratchpadViewProps)
             blocks={doc.blocks}
             annotations={doc.annotations}
             width={railWidth}
+            fullScreen={isCompact}
             onResize={(nextW) => {
               const rounded = Math.round(nextW);
               setRailWidth(rounded);
