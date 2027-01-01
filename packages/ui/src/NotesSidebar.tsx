@@ -1,5 +1,10 @@
-import { useMemo, useState, type ClipboardEvent } from "react";
+import { useId, useMemo, useState, type ClipboardEvent } from "react";
 import { useScratchpadAdapter } from "./adapter.tsx";
+import {
+  hasNonDefaultNotesControls,
+  readNotesFiltersOpen,
+  writeNotesFiltersOpen,
+} from "./notesSidebarState.ts";
 import { Button, Icon } from "./primitives.tsx";
 import { ZoomPanLightbox } from "./ZoomPanLightbox.tsx";
 import { blockLabel, formatAnchorLabel } from "@arthurnw/scratchpad-core/format";
@@ -82,12 +87,26 @@ export function NotesSidebar({
   fullScreen = false,
 }: NotesSidebarProps) {
   const { transport, onToastError } = useScratchpadAdapter();
+  const filtersPanelId = useId();
 
+  const [filtersOpen, setFiltersOpen] = useState<boolean>(() =>
+    readNotesFiltersOpen(),
+  );
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("open");
   const [authorFilter, setAuthorFilter] = useState<AuthorFilter>("all");
   const [blockFilter, setBlockFilter] = useState<string>("all");
   const [sortMode, setSortMode] = useState<SortMode>("document");
+
+  function setFiltersOpenPersisted(next: boolean | ((cur: boolean) => boolean)) {
+    setFiltersOpen((cur) => {
+      const resolved = typeof next === "function" ? next(cur) : next;
+      if (resolved !== cur) {
+        writeNotesFiltersOpen(resolved);
+      }
+      return resolved;
+    });
+  }
 
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [replyingId, setReplyingId] = useState<string | null>(null);
@@ -349,6 +368,14 @@ export function NotesSidebar({
     blockFilter !== "all" ||
     statusFilter !== "open";
 
+  const hasNonDefaultControls = hasNonDefaultNotesControls({
+    search,
+    statusFilter,
+    authorFilter,
+    blockFilter,
+    sortMode,
+  });
+
   function startResize(e: React.MouseEvent) {
     e.preventDefault();
     const startX = e.clientX;
@@ -392,7 +419,7 @@ export function NotesSidebar({
 
       {/* Rail header */}
       <div
-        className={`flex items-center justify-between gap-2 border-b border-border/60 px-3 ${
+        className={`flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 ${
           fullScreen ? "bg-card/80 py-2.5" : "py-2"
         }`}
       >
@@ -414,6 +441,40 @@ export function NotesSidebar({
           </div>
         )}
         <div className="flex items-center gap-1">
+          {annotations.length > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-expanded={filtersOpen}
+              aria-controls={filtersPanelId}
+              aria-label={
+                filtersOpen
+                  ? "Hide note filters"
+                  : hasNonDefaultControls
+                    ? "Search and filter notes (active)"
+                    : "Search and filter notes"
+              }
+              className={`relative ${fullScreen ? "size-8" : "size-6"} ${
+                filtersOpen ? "bg-muted text-foreground" : ""
+              }`}
+              onClick={() => setFiltersOpenPersisted((cur) => !cur)}
+            >
+              <Icon
+                name="SlidersHorizontal"
+                fallback="Filter"
+                className={fullScreen ? "size-4" : "size-3.5"}
+              />
+              {!filtersOpen && hasNonDefaultControls && (
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute size-1.5 rounded-full bg-primary ${
+                    fullScreen ? "top-1 right-1" : "top-0.5 right-0.5"
+                  }`}
+                />
+              )}
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"
@@ -437,10 +498,11 @@ export function NotesSidebar({
         </div>
       </div>
 
-      {/* Search, filter & sort controls */}
-      {annotations.length > 0 && (
+      {/* Collapsible search, filter & sort controls */}
+      {annotations.length > 0 && filtersOpen && (
         <div
-          className={`border-b border-border/50 bg-muted/20 ${
+          id={filtersPanelId}
+          className={`shrink-0 border-b border-border/50 bg-muted/20 ${
             fullScreen ? "space-y-2 px-3 py-2.5" : "space-y-1.5 px-2.5 py-2"
           }`}
         >
@@ -562,7 +624,7 @@ export function NotesSidebar({
                 ? "No notes yet. Highlight any text or click Note on a block."
                 : "No notes match the current filters."}
             </div>
-            {hasActiveFilters && (
+            {hasActiveFilters ? (
               <Button
                 type="button"
                 variant="ghost"
@@ -577,6 +639,20 @@ export function NotesSidebar({
               >
                 Reset filters
               </Button>
+            ) : (
+              annotations.length > 0 &&
+              doneCount > 0 &&
+              statusFilter === "open" && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => setStatusFilter("done")}
+                >
+                  Show Done ({doneCount})
+                </Button>
+              )
             )}
           </div>
         ) : (
