@@ -373,24 +373,43 @@
   opacity: 0.72;
 }
 
-/* Soft tonal segmented controls (Option A) */
-[data-scratchpad-root] {
+/* Soft tonal segmented controls (Option A)
+ * Derived strictly from Scratchpad's active theme:
+ * - paper / light: always light tokens from Scratchpad's own --foreground
+ * - midnight: always dark tokens from Scratchpad's own --foreground
+ * - match: follows host Elanor tokens & color scheme */
+[data-scratchpad-root],
+[data-scratchpad-root="paper"],
+[data-scratchpad-root="light"] {
+  --sp-seg-track-bg: color-mix(in srgb, var(--foreground, #1b1b18) 5.5%, transparent);
+  --sp-seg-active-bg: #ffffff;
+  --sp-seg-active-shadow:
+    0 0 0 1px color-mix(in srgb, var(--foreground, #1b1b18) 7%, transparent),
+    0 1px 2px color-mix(in srgb, var(--foreground, #1b1b18) 6%, transparent);
+}
+
+[data-scratchpad-root="midnight"] {
+  --sp-seg-track-bg: color-mix(in srgb, var(--foreground, #f4f4f1) 4.8%, transparent);
+  --sp-seg-active-bg: color-mix(in srgb, var(--foreground, #f4f4f1) 12%, transparent);
+  --sp-seg-active-shadow: inset 0 0.5px 0 color-mix(in srgb, var(--foreground, #f4f4f1) 14%, transparent);
+}
+
+[data-scratchpad-root="match"] {
   --sp-seg-track-bg: color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #1b1b18)) 5.5%, transparent);
-  --sp-seg-active-bg: var(--semantic-color-background-surface, var(--background, #ffffff));
+  --sp-seg-active-bg: var(--semantic-color-background-surface, #ffffff);
   --sp-seg-active-shadow:
     0 0 0 1px color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #1b1b18)) 7%, transparent),
     0 1px 2px color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #1b1b18)) 6%, transparent);
 }
 
-:root[data-color-scheme="dark"] [data-scratchpad-root]:not([data-scratchpad-root="paper"]):not([data-scratchpad-root="light"]),
-[data-scratchpad-root="midnight"] {
+:root[data-color-scheme="dark"] [data-scratchpad-root="match"] {
   --sp-seg-track-bg: color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 4.8%, transparent);
   --sp-seg-active-bg: color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 12%, transparent);
   --sp-seg-active-shadow: inset 0 0.5px 0 color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 14%, transparent);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-color-scheme="light"]) [data-scratchpad-root]:not([data-scratchpad-root="paper"]):not([data-scratchpad-root="light"]) {
+  :root:not([data-color-scheme="light"]) [data-scratchpad-root="match"] {
     --sp-seg-track-bg: color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 4.8%, transparent);
     --sp-seg-active-bg: color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 12%, transparent);
     --sp-seg-active-shadow: inset 0 0.5px 0 color-mix(in srgb, var(--semantic-color-text-primary, var(--foreground, #f4f4f1)) 14%, transparent);
